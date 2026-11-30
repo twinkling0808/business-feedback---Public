@@ -3,7 +3,7 @@ import { GraduationCap, KeyRound, Loader2, ShieldCheck, User } from 'lucide-reac
 import type { KeyMode, LoginData, StoreMode, StudentInfo } from '../types';
 import { callGas, errorMessage } from '../lib/api';
 import { HAS_BACKEND } from '../config';
-import { Field, Notice, btnPrimary, inputCls } from './ui';
+import { Field, Notice, btnGhost, btnPrimary, inputCls } from './ui';
 
 interface Props {
   onStart: (info: StudentInfo, data: LoginData) => void;
@@ -60,7 +60,7 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
   };
 
   return (
-    <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border border-gray-100">
+    <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border border-slate-200">
       <div className="flex flex-col items-center mb-8">
         <div className="w-16 h-16 bg-[#1a3a6b] rounded-full flex items-center justify-center mb-4">
           <GraduationCap className="text-white w-8 h-8" />
@@ -160,7 +160,7 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
           ? '학번·이름·점수와 함께 올린 내용 및 피드백이 교수자의 시트에 저장됩니다.'
           : '학번·이름·점수와 이용 기록이 교수자의 시트에 저장되며, 올린 내용과 피드백 문장은 저장되지 않습니다.'}
       </p>
-      <button onClick={onAdmin} className="mt-4 w-full text-center text-xs text-gray-400 hover:text-gray-600 hover:underline">
+      <button onClick={onAdmin} className={`${btnGhost} mt-4 w-full`}>
         교수자 관리 화면
       </button>
     </div>

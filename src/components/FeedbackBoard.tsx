@@ -6,7 +6,7 @@ import type { FeedbackResult, HistoryItem, PreparedImage, PublicAssignment, Stud
 import { callGas, errorMessage } from '../lib/api';
 import { ACCEPT, MAX_TEXT_CHARS, prepareFile, type PreparedFile } from '../lib/files';
 import { totalScore } from '../lib/rubric';
-import { Notice, btnPrimary, inputCls } from './ui';
+import { Notice, btnAccentSm, btnIcon, btnIconDangerSm, btnIconSm, btnPrimary, inputCls } from './ui';
 import ResultCard from './ResultCard';
 
 interface Props {
@@ -147,7 +147,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
         )}
       </AnimatePresence>
 
-      <header className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white z-10 shadow-sm shrink-0">
+      <header className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white z-10 shadow-sm shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-8 h-8 bg-[#1a3a6b] rounded-lg flex items-center justify-center shrink-0">
             <FileText className="text-white w-5 h-5" />
@@ -158,7 +158,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           <span className="text-xs sm:text-sm font-medium text-[#1a3a6b] bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-full">
             {student.studentId} {student.studentName}
           </span>
-          <button onClick={onLogout} className="p-2 hover:bg-gray-100 rounded-full text-gray-400 hover:text-gray-600" title="로그아웃">
+          <button onClick={onLogout} className={btnIcon} title="로그아웃">
             <LogOut className="w-5 h-5" />
           </button>
         </div>
@@ -166,10 +166,10 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
 
       <main className="flex-1 overflow-hidden flex flex-col md:flex-row">
         {/* 입력 영역 */}
-        <section className="w-full md:w-[460px] p-4 sm:p-6 flex flex-col shrink-0 border-b md:border-b-0 md:border-r border-gray-100 overflow-y-auto order-1">
+        <section className="w-full md:w-[460px] p-4 sm:p-6 flex flex-col shrink-0 border-b md:border-b-0 md:border-r border-slate-200 overflow-y-auto order-1">
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-bold text-gray-500 tracking-wider">1. 피드백 받을 과제 선택 {maxAttempts > 0 && <span className="font-medium text-gray-400">(남은 횟수 / 과제당 {maxAttempts}회)</span>}</p>
-            <button onClick={onRefreshAssignments} className="text-gray-400 hover:text-gray-600" title="과제 목록 새로고침">
+            <button onClick={onRefreshAssignments} className={btnIconSm} title="과제 목록 새로고침">
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -182,12 +182,12 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
                   key={a.id}
                   onClick={() => setAssignmentId(a.id)}
                   className={`px-3 py-2 rounded-lg text-sm font-bold border transition ${
-                    a.id === assignmentId ? 'bg-[#1a3a6b] text-white border-[#1a3a6b]' : 'bg-white text-gray-600 border-gray-200 hover:border-[#1a3a6b]'
+                    a.id === assignmentId ? 'bg-[#1a3a6b] text-white border-[#1a3a6b]' : 'bg-white text-slate-800 border-slate-400 shadow-sm hover:bg-blue-50 hover:border-[#1a3a6b]'
                   }`}
                 >
                   {a.name}
                   {maxAttempts > 0 && (
-                    <span className={`ml-1.5 text-[11px] font-medium ${a.id === assignmentId ? 'text-blue-100' : remainingOf(a.id) === 0 ? 'text-red-400' : 'text-gray-400'}`}>
+                    <span className={`ml-1.5 text-[11px] font-medium ${a.id === assignmentId ? 'text-blue-100' : remainingOf(a.id) === 0 ? 'text-red-600' : 'text-slate-500'}`}>
                       {remainingOf(a.id)}/{maxAttempts}회
                     </span>
                   )}
@@ -197,7 +197,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           )}
 
           {selected && (
-            <div className="mt-3 rounded-xl border border-gray-100 bg-gray-50/60">
+            <div className="mt-3 rounded-xl border border-slate-200 bg-gray-50/60">
               <button onClick={() => setShowRubric((v) => !v)} className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-gray-600">
                 <span>평가 기준 보기 · 총 {totalScore(selected.criteria)}점</span>
                 <ChevronDown className={`w-4 h-4 transition ${showRubric ? 'rotate-180' : ''}`} />
@@ -224,7 +224,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
 
           <div className="flex items-center justify-between mt-5 mb-2">
             <p className="text-xs font-bold text-gray-500 tracking-wider">2. 문서 입력</p>
-            <button type="button" onClick={open} className="text-[#1a3a6b] text-xs font-bold flex items-center gap-1 hover:underline">
+            <button type="button" onClick={open} className={btnAccentSm}>
               <Paperclip className="w-3 h-3" /> 파일 첨부 (PDF·이미지)
             </button>
           </div>
@@ -246,7 +246,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
                 <p className="text-xs font-medium text-gray-700 truncate">{file.name}</p>
                 <p className="text-[11px] text-gray-400">{file.prepared.note}</p>
               </div>
-              <button onClick={() => setFile(null)} className="p-1.5 rounded-full text-gray-400 hover:text-red-500 hover:bg-white" title="첨부 제거">
+              <button onClick={() => setFile(null)} className={btnIconDangerSm} title="첨부 제거">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -254,7 +254,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
 
           {exhausted && <div className="mt-4"><Notice tone="warn">이 과제는 피드백을 {maxAttempts}회 모두 사용했습니다. 다른 과제를 선택해주세요.</Notice></div>}
 
-          <button onClick={submit} disabled={!canSubmit} className={`${btnPrimary} mt-5 h-14 text-base`}>
+          <button onClick={submit} disabled={!canSubmit} className={`${btnPrimary} mt-5 h-14 text-base shadow-md`}>
             {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
             {isLoading ? '분석 중...' : 'AI 피드백 요청'}
           </button>
@@ -283,7 +283,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
                       ? 'bg-[#1a3a6b] text-white rounded-tr-none'
                       : item.type === 'error'
                         ? 'bg-red-50 text-red-700 border border-red-200 rounded-tl-none'
-                        : 'bg-white text-gray-800 border border-gray-100 rounded-tl-none w-full'
+                        : 'bg-white text-gray-800 border border-slate-200 rounded-tl-none w-full'
                   }`}
                 >
                   {item.result ? (
@@ -297,7 +297,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           </AnimatePresence>
           {isLoading && (
             <div className="flex justify-start">
-              <div className="bg-white p-4 rounded-2xl rounded-tl-none border border-gray-100 flex items-center gap-3 shadow-sm">
+              <div className="bg-white p-4 rounded-2xl rounded-tl-none border border-slate-200 flex items-center gap-3 shadow-sm">
                 <Loader2 className="w-4 h-4 animate-spin text-[#1a3a6b]" />
                 <span className="text-sm text-gray-500 font-medium">AI가 문서를 분석 중입니다. 30초 정도 걸릴 수 있어요...</span>
               </div>
@@ -306,7 +306,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
         </section>
       </main>
 
-      <footer className="px-6 py-2 bg-gray-50 text-center shrink-0 border-t border-gray-100">
+      <footer className="px-6 py-2 bg-gray-50 text-center shrink-0 border-t border-slate-200">
         <p className="text-[10px] text-gray-400 font-medium">이 AI 피드백은 교육용 도구입니다. 최종 평가는 교수자의 기준을 따릅니다.</p>
       </footer>
     </div>

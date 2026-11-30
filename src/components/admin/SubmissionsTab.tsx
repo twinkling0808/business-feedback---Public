@@ -111,7 +111,7 @@ export default function SubmissionsTab({ call, assignments }: { call: AdminCall;
       {loading && !table && <div className="flex justify-center py-16 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>}
 
       {table && (
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
           <p className="px-4 py-2 text-xs text-gray-400 border-b border-gray-50">
             시트 탭 "{table.sheetName}" · {view.rows.length}명{latestOnly ? ' (학생별 최신)' : ` (피드백 ${table.rows.length}건)`}
           </p>

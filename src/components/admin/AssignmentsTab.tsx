@@ -3,7 +3,7 @@ import { Archive, CheckCircle, Edit2, Loader2, Plus } from 'lucide-react';
 import type { Assignment } from '../../types';
 import { errorMessage } from '../../lib/api';
 import { newAssignment, totalScore } from '../../lib/rubric';
-import { Notice, btnPrimary } from '../ui';
+import { Notice, btnIcon, btnPrimary } from '../ui';
 import type { AdminCall } from './AdminView';
 import AssignmentEditor from './AssignmentEditor';
 
@@ -62,15 +62,15 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
       ) : (
         <div className="grid md:grid-cols-2 gap-4">
           {assignments.map((a) => (
-            <div key={a.id} className={`bg-white p-5 rounded-2xl border shadow-sm ${a.active ? 'border-gray-100' : 'border-dashed border-gray-300 opacity-70'}`}>
+            <div key={a.id} className={`bg-white p-5 rounded-2xl border shadow-sm ${a.active ? 'border-slate-200' : 'border-dashed border-gray-300 opacity-70'}`}>
               <div className="flex items-start justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className={`w-2 h-2 rounded-full shrink-0 ${a.active ? 'bg-green-500' : 'bg-gray-400'}`} />
                   <h3 className="font-bold text-lg truncate">{a.name}</h3>
                 </div>
-                <div className="flex shrink-0">
-                  <button onClick={() => setEditing(a)} className="p-2 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-gray-100" title="편집"><Edit2 className="w-4 h-4" /></button>
-                  <button onClick={() => toggle(a)} disabled={busyId === a.id} className="p-2 rounded-lg text-gray-400 hover:text-orange-600 hover:bg-gray-100" title={a.active ? '비활성화' : '활성화'}>
+                <div className="flex shrink-0 gap-1.5">
+                  <button onClick={() => setEditing(a)} className={btnIcon} title="편집"><Edit2 className="w-4 h-4" /></button>
+                  <button onClick={() => toggle(a)} disabled={busyId === a.id} className={btnIcon} title={a.active ? '비활성화' : '활성화'}>
                     {busyId === a.id ? <Loader2 className="w-4 h-4 animate-spin" /> : a.active ? <Archive className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
                   </button>
                 </div>

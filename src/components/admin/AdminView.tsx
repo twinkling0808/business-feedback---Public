@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { AlertCircle, ChevronLeft, ClipboardList, KeyRound, LayoutList, Loader2, Lock, UserCog } from 'lucide-react';
 import type { Assignment, SecretsInfo, Settings } from '../../types';
 import { callGas, errorMessage } from '../../lib/api';
-import { btnPrimary, inputCls } from '../ui';
+import { btnGhost, btnIcon, btnPrimary, inputCls } from '../ui';
 import SubmissionsTab from './SubmissionsTab';
 import AssignmentsTab from './AssignmentsTab';
 import SettingsTab from './SettingsTab';
@@ -53,7 +53,7 @@ export default function AdminView({ onBack }: { onBack: () => void }) {
   if (!authed || !settings || !secrets) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
-        <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-white p-8 rounded-2xl shadow-xl max-w-sm w-full border border-gray-100">
+        <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-white p-8 rounded-2xl shadow-xl max-w-sm w-full border border-slate-200">
           <div className="flex justify-center mb-6">
             <div className="p-3 bg-red-50 rounded-full"><Lock className="w-8 h-8 text-red-500" /></div>
           </div>
@@ -66,7 +66,7 @@ export default function AdminView({ onBack }: { onBack: () => void }) {
             <button type="submit" disabled={!password || loading} className={`${btnPrimary} w-full py-3`}>
               {loading && <Loader2 className="w-4 h-4 animate-spin" />} 확인
             </button>
-            <button type="button" onClick={onBack} className="w-full text-gray-500 py-2 text-sm font-medium hover:underline">뒤로 가기</button>
+            <button type="button" onClick={onBack} className={`${btnGhost} w-full`}>뒤로 가기</button>
           </form>
         </motion.div>
       </div>
@@ -81,15 +81,15 @@ export default function AdminView({ onBack }: { onBack: () => void }) {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50">
-      <header className="px-4 sm:px-6 py-3 border-b border-gray-100 bg-white flex items-center gap-3 sticky top-0 z-20 overflow-x-auto">
-        <button onClick={onBack} className="p-2 hover:bg-gray-100 rounded-full shrink-0" title="나가기"><ChevronLeft className="w-6 h-6" /></button>
-        <nav className="flex bg-gray-100 p-1 rounded-xl shrink-0">
+    <div className="min-h-screen flex flex-col bg-[#eef2f8]">
+      <header className="px-4 sm:px-6 py-3 border-b border-slate-200 bg-white flex items-center gap-3 sticky top-0 z-20 overflow-x-auto">
+        <button onClick={onBack} className={`${btnIcon} shrink-0`} title="나가기"><ChevronLeft className="w-5 h-5" /></button>
+        <nav className="flex bg-slate-200 p-1 rounded-xl shrink-0">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`px-3 sm:px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition ${tab === t.id ? 'bg-white text-[#1a3a6b] shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
+              className={`px-3 sm:px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition ${tab === t.id ? 'bg-white text-[#1a3a6b] shadow ring-1 ring-[#1a3a6b]/25' : 'text-slate-600 hover:text-[#1a3a6b] hover:bg-white/70'}`}
             >
               <t.icon className="w-4 h-4" /> {t.label}
             </button>
