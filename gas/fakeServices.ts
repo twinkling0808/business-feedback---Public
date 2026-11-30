@@ -52,6 +52,7 @@ export class FakeSheet {
   appendRow(row: unknown[]) { this.data.push([...row]); }
   setFrozenRows() {}
   clear() { this.data = []; }
+  deleteRow(n: number) { this.data.splice(n - 1, 1); }
 }
 
 export class FakeSpreadsheet {
@@ -64,6 +65,7 @@ export class FakeSpreadsheet {
     return s;
   }
   getSheets() { return this.sheets; }
+  deleteSheet(sh: FakeSheet) { this.sheets = this.sheets.filter((s) => s !== sh); }
 }
 
 /** 보안 연결이 아닌 환경에서는 crypto.randomUUID 를 쓸 수 없어 대체 구현을 둡니다. */

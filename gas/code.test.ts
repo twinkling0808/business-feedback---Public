@@ -525,6 +525,94 @@ describe('GAS 백엔드', () => {
     });
   });
 
+  describe('과제 삭제', () => {
+    const goodReply = () => llm({ unreadable: false, overall: '좋음', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 10, comment: '' }, { id: 'c2', score: 10, comment: '' }] });
+
+    async function withRecords() {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(true);
+      return a;
+    }
+    const del = (assignmentId: string, deleteSheets?: boolean) => env.post({ action: 'adminDeleteAssignment', ...admin, assignmentId, deleteSheets });
+    const tabNames = () => env.ss.sheets.map((sh) => sh.name);
+
+    it('관리자 화면은 과제별 피드백 기록 수를 보여 준다 (루브릭 버전 탭 합계)', async () => {
+      const a = await withRecords();
+      expect(env.post({ action: 'adminLogin', ...admin }).assignments[0].recordCount).toBe(1);
+      env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, criteria: [{ ...a.criteria[0], maxScore: 40 }, a.criteria[1]] } });
+      env.reply(200, goodReply());
+      env.post({ action: 'feedback', ...student, studentId: '20250002', studentName: '김철수', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      const list = env.post({ action: 'adminLogin', ...admin }).assignments;
+      expect(list[0]).toMatchObject({ rubricVersion: 2, recordCount: 2 }); // v1 탭 1건 + v2 탭 1건
+    });
+
+    it('탭을 남기고 삭제하면 과제는 사라지지만 기록 탭은 그대로 있다', async () => {
+      const a = await withRecords();
+      const res = del(a.id, false);
+      expect(res).toMatchObject({ ok: true, removedTabs: [], assignments: [] });
+      expect(env.post({ action: 'login', ...student }).assignments).toEqual([]);
+      expect(tabNames()).toContain('1주차 보고서');
+      expect(env.ss.getSheetByName('1주차 보고서')!.data).toHaveLength(2); // 기록 보존
+      expect(env.ss.getSheetByName('_과제')!.data).toHaveLength(1); // 머리글만 남음
+    });
+
+    it('탭까지 삭제하면 v1·v2 탭이 모두 지워지고 설정 탭은 남는다', async () => {
+      const a = await withRecords();
+      env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, criteria: [{ ...a.criteria[0], maxScore: 40 }, a.criteria[1]] } });
+      expect(tabNames()).toEqual(expect.arrayContaining(['1주차 보고서', '1주차 보고서 v2']));
+      const res = del(a.id, true);
+      expect(res.ok).toBe(true);
+      expect(res.removedTabs.sort()).toEqual(['1주차 보고서', '1주차 보고서 v2']);
+      expect(tabNames().sort()).toEqual(['_과제', '_설정']);
+    });
+
+    it('삭제 후 같은 이름으로 다시 만들면 번호·v 없이 깨끗하게 시작한다', async () => {
+      const a = await withRecords();
+      del(a.id, true);
+      const again = await saveRubric();
+      expect(again).toMatchObject({ sheetName: '1주차 보고서', rubricVersion: 1 });
+      expect(again.id).not.toBe(a.id);
+      expect(env.post({ action: 'login', ...student }).usage[again.id]).toBe(0); // 학생 횟수도 새로 시작
+    });
+
+    it('탭을 남기고 삭제했다면, 같은 이름으로 다시 만들 때 새 탭에 번호가 붙는다', async () => {
+      const a = await withRecords();
+      del(a.id, false);
+      expect((await saveRubric()).sheetName).toBe('1주차 보고서 (2)');
+    });
+
+    it('다른 과제가 쓰는 탭과 "_"로 시작하는 설정 탭은 절대 지우지 않는다', async () => {
+      const a = await saveRubric();
+      const b = await saveRubric({ name: '2주차 보고서' });
+      env.post({ action: 'adminLogin', ...admin }); // 설정 시트(_설정)를 만들어 둔다
+      expect(tabNames()).toContain('_설정');
+      const list = env.ss.getSheetByName('_과제')!;
+      const row = (id: string) => list.data.findIndex((r, i) => i > 0 && r[0] === id);
+      // b 가 a 의 탭을 함께 쓰는 비정상 상태, 그리고 a 의 목록에 설정 탭이 섞인 상태를 만든다
+      list.data[row(b.id)][8] = JSON.stringify([{ name: '2주차 보고서', version: 1 }, { name: a.sheetName, version: 1 }]);
+      list.data[row(a.id)][8] = JSON.stringify([{ name: a.sheetName, version: 1 }, { name: '_설정', version: 1 }]);
+      const res = del(a.id, true);
+      expect(res.removedTabs).toEqual([]);
+      expect(tabNames()).toEqual(expect.arrayContaining(['_설정', '_과제', a.sheetName, '2주차 보고서']));
+    });
+
+    it('비밀번호가 없거나 과제가 없으면 거부한다', async () => {
+      const a = await saveRubric();
+      expect(env.post({ action: 'adminDeleteAssignment', password: 'x', assignmentId: a.id, deleteSheets: true })).toMatchObject({ ok: false, code: 'BAD_PASSWORD' });
+      expect(tabNames()).toContain('1주차 보고서');
+      expect(del('nope', true)).toMatchObject({ ok: false, code: 'NO_ASSIGNMENT' });
+      expect(del(a.id, true).ok).toBe(true);
+      expect(del(a.id, true)).toMatchObject({ ok: false, code: 'NO_ASSIGNMENT' }); // 두 번 눌러도 안전
+    });
+
+    it('삭제된 과제에는 더 이상 피드백을 요청할 수 없다', async () => {
+      const a = await saveRubric();
+      del(a.id, true);
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'NO_ASSIGNMENT' });
+    });
+  });
+
   describe('관리자 조회·설정', () => {
     it('과제별 제출 기록을 표로 돌려준다 (루브릭 버전별 탭 선택 가능)', async () => {
       const a = await saveRubric();
