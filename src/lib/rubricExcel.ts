@@ -1,5 +1,5 @@
 import type { Criterion, Level } from '../types';
-import { DEFAULT_LEVEL_LABELS, newId } from './rubric';
+import { DEFAULT_LEVEL_LABELS, newId, roundScore } from './rubric';
 
 export interface ParsedRubric {
   name: string;
@@ -40,7 +40,7 @@ export async function buildTemplate(): Promise<ArrayBuffer> {
     '1. [과제정보] 시트에 과제 이름·설명·이 과제 전용 지시사항을 적습니다. (과제 이름은 필수)',
     '2. [루브릭] 시트에 평가 항목을 한 줄에 하나씩 적습니다. (평가항목·배점은 필수, 나머지는 선택)',
     '3. 우수/양호/보통/미흡 칸에는 그 수준이 되려면 어떤 모습이어야 하는지 구체적으로 적을수록 채점이 일관됩니다.',
-    '4. 항목 수에는 제한이 없습니다. 줄을 추가해서 쓰세요. 배점은 정수이며, 항목 배점의 합이 만점이 됩니다.',
+    '4. 항목 수에는 제한이 없습니다. 줄을 추가해서 쓰세요. 배점은 소수도 가능하며(예: 2.5), 항목 배점의 합이 만점이 됩니다.',
     '5. "학생에게 공개"를 N으로 하면 학생에게는 항목 이름·배점만 보이고 세부 기준은 AI만 참고합니다. 비워 두면 Y입니다.',
     `6. "${EXAMPLE_PREFIX}"로 시작하는 줄은 예시이므로 가져올 때 자동으로 무시됩니다. 지우고 쓰셔도 됩니다.`,
   ].forEach((line, i) => {
@@ -187,9 +187,10 @@ export async function parseRubricBuffer(buffer: ArrayBuffer): Promise<ParsedRubr
       result.errors.push(`${r}행: 평가항목 이름이 비어 있습니다.`);
       continue;
     }
-    const score = Number(scoreRaw);
-    if (!Number.isInteger(score) || score < 1 || score > 1000) {
-      result.errors.push(`${r}행 "${name}": 배점은 1~1000 사이의 정수여야 합니다. (입력값: ${scoreRaw || '비어 있음'})`);
+    // "2,5"처럼 쉼표로 쓴 소수도 허용
+    const score = roundScore(Number(scoreRaw.replace(',', '.')));
+    if (scoreRaw === '' || !Number.isFinite(score) || score <= 0 || score > 1000) {
+      result.errors.push(`${r}행 "${name}": 배점은 0보다 크고 1000 이하인 숫자여야 합니다. (입력값: ${scoreRaw || '비어 있음'})`);
       continue;
     }
     if (seen.has(name)) result.warnings.push(`${r}행: "${name}" 항목 이름이 중복됩니다. 시트 열 이름이 겹쳐 보일 수 있습니다.`);

@@ -44,7 +44,7 @@ function sampleFeedback(payload: Json): Json {
       : ['첫 문단에 목적을 한 문장으로 먼저 밝혀 보세요.', '두 번째 문단의 어조를 수신자에 맞게 가다듬어 보세요.'],
     criteria: criteria.map((c) => {
       const jitter = ((hash(c.id + length) % 21) - 10) / 100;
-      const score = Math.max(0, Math.min(c.max, Math.round(c.max * Math.max(0.2, Math.min(1, base + jitter)))));
+      const score = Math.max(0, Math.min(c.max, Math.round(c.max * Math.max(0.2, Math.min(1, base + jitter)) * 2) / 2)); // 0.5점 단위(소수 예시)
       return {
         id: c.id,
         score,

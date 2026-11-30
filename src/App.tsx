@@ -86,7 +86,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#eef2f8] flex flex-col font-sans">
       {import.meta.env.VITE_DEMO ? <DemoBanner compact={view !== 'entry'} /> : null}
       <AnimatePresence mode="wait">
         {view === 'entry' && (

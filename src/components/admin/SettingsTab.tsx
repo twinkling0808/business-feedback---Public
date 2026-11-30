@@ -51,7 +51,7 @@ export default function SettingsTab({ call, settings, onSaved }: Props) {
 
   return (
     <div className="space-y-5 pb-20 max-w-3xl">
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <div>
           <h3 className="font-bold text-[#1a3a6b]">페르소나 (AI의 역할과 말투)</h3>
           <p className="text-xs text-gray-400 mt-0.5">전공과 수업 성격에 맞게 바꿔 쓰세요. 아래 프리셋을 고른 뒤 자유롭게 고칠 수 있습니다.</p>
@@ -62,7 +62,7 @@ export default function SettingsTab({ call, settings, onSaved }: Props) {
             <button
               key={p.id}
               onClick={() => applyPreset(p.id)}
-              className={`text-left p-3 rounded-xl border transition ${persona.preset === p.id ? 'border-[#1a3a6b] bg-blue-50/50' : 'border-gray-200 hover:border-gray-300'}`}
+              className={`text-left p-3 rounded-xl border transition ${persona.preset === p.id ? 'border-[#1a3a6b] bg-blue-50 ring-1 ring-[#1a3a6b]/30' : 'border-slate-300 bg-white hover:border-[#1a3a6b] hover:bg-blue-50/40'}`}
             >
               <p className="text-sm font-bold text-gray-800">{p.label}</p>
               <p className="text-xs text-gray-500 mt-0.5 leading-snug">{p.summary}</p>
@@ -111,7 +111,7 @@ export default function SettingsTab({ call, settings, onSaved }: Props) {
         </Field>
       </section>
 
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="font-bold text-[#1a3a6b]">모든 과제에 공통으로 적용할 지시사항</h3>
         <textarea
           className={`${inputCls} h-24 resize-none`}
@@ -121,7 +121,7 @@ export default function SettingsTab({ call, settings, onSaved }: Props) {
         />
       </section>
 
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="font-bold text-[#1a3a6b]">AI 호출 설정</h3>
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="사이트 제목 (학생 화면)">
@@ -164,7 +164,7 @@ export default function SettingsTab({ call, settings, onSaved }: Props) {
 
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-gray-100 px-6 py-3 flex justify-end z-30">
+      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 px-6 py-3 flex justify-end z-30">
         <button onClick={save} disabled={saving} className={btnPrimary}>
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} 설정 저장
         </button>

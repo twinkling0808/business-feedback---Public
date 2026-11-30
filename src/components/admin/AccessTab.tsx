@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Loader2, Save, SearchCheck } from 'lucide-react';
 import type { KeyMode, SecretsInfo, Settings } from '../../types';
 import { errorMessage } from '../../lib/api';
-import { Field, Notice, btnGhost, btnPrimary, inputCls } from '../ui';
+import { Field, Notice, btnDanger, btnGhost, btnPrimary, inputCls } from '../ui';
 import type { AdminCall } from './AdminView';
 
 interface Props {
@@ -76,11 +76,11 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
     <div className="space-y-5 max-w-3xl">
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="font-bold text-[#1a3a6b]">마인드로직 API 키 사용 방식</h3>
         <div className="space-y-2">
           {KEY_MODES.map((m) => (
-            <label key={m.id} className={`flex gap-3 p-3 rounded-xl border cursor-pointer ${keyMode === m.id ? 'border-[#1a3a6b] bg-blue-50/50' : 'border-gray-200'}`}>
+            <label key={m.id} className={`flex gap-3 p-3 rounded-xl border cursor-pointer ${keyMode === m.id ? 'border-[#1a3a6b] bg-blue-50 ring-1 ring-[#1a3a6b]/30' : 'border-slate-300 bg-white hover:border-[#1a3a6b]'}`}>
               <input type="radio" name="keymode" className="mt-1" checked={keyMode === m.id} onChange={() => setKeyMode(m.id)} />
               <span>
                 <span className="block text-sm font-bold text-gray-800">{m.label}</span>
@@ -94,7 +94,7 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
         </button>
       </section>
 
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="font-bold text-[#1a3a6b]">교수자 API 키</h3>
         <p className="text-sm text-gray-600">
           상태: {secrets.hasApiKey ? <b className="text-green-700">등록됨 (끝 4자리 …{secrets.apiKeyTail})</b> : <b className="text-red-600">등록되지 않음</b>}
@@ -114,12 +114,12 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
             <button
               onClick={() => window.confirm('저장된 교수자 키를 삭제할까요?') && saveSecrets({ clearApiKey: true }, '키를 삭제했습니다.', 'clear')}
               disabled={busy === 'clear'}
-              className={`${btnGhost} text-red-600`}
+              className={btnDanger}
             >키 삭제</button>
           )}
         </div>
         {check && (
-          <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 text-xs text-gray-600 space-y-2">
+          <div className="rounded-xl bg-gray-50 border border-slate-200 p-3 text-xs text-gray-600 space-y-2">
             <p className="font-bold text-gray-700">사용 가능한 모델</p>
             <p className="leading-relaxed break-words">{check.models.join(', ') || '(없음)'}</p>
             {check.credits !== null && (
@@ -132,7 +132,7 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
         )}
       </section>
 
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="font-bold text-[#1a3a6b]">수강 코드</h3>
         <Field label="학생이 입장할 때 입력하는 코드" hint="학기마다 바꾸고, 수업 시간에만 알려 주세요. 바꾸면 기존 코드로는 입장할 수 없습니다.">
           <input className={inputCls} value={accessCode} onChange={(e) => setAccessCode(e.target.value)} maxLength={40} />
@@ -142,7 +142,7 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
         </button>
       </section>
 
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="font-bold text-[#1a3a6b]">관리자 비밀번호 변경</h3>
         <Field label="새 비밀번호 (8자 이상)">
           <input className={inputCls} type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />

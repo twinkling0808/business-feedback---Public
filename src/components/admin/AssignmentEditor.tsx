@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, FileSpreadsheet, Loader2, Plus, Save, Trash2, Upload } from 'lucide-react';
 import type { Assignment, Criterion } from '../../types';
 import { errorMessage } from '../../lib/api';
-import { emptyLevels, newCriterion, newId, totalScore, validateAssignment } from '../../lib/rubric';
+import { emptyLevels, newCriterion, newId, roundScore, totalScore, validateAssignment } from '../../lib/rubric';
 import { downloadTemplate, parseRubricBuffer } from '../../lib/rubricExcel';
-import { Field, Notice, btnGhost, btnPrimary, inputBase, inputCls } from '../ui';
+import { Field, Notice, btnAccent, btnAccentSm, btnGhost, btnGhostSm, btnIcon, btnIconDanger, btnPrimary, inputBase, inputCls } from '../ui';
 import type { AdminCall } from './AdminView';
 
 interface Props {
@@ -12,6 +12,32 @@ interface Props {
   initial: Assignment;
   onCancel: () => void;
   onSaved: (list: Assignment[]) => void;
+}
+
+/** 소수점을 입력할 수 있는 배점 입력칸. 입력 중인 글자("2.")를 그대로 보여 주려고 글자 상태를 따로 둡니다. */
+function ScoreInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const parse = (t: string) => (t.trim() === '' ? NaN : roundScore(Number(t.replace(',', '.'))));
+  const show = (n: number) => (Number.isFinite(n) ? String(n) : '');
+  const [text, setText] = useState(show(value));
+  useEffect(() => {
+    const parsed = parse(text);
+    const same = parsed === value || (Number.isNaN(parsed) && Number.isNaN(value));
+    if (!same) setText(show(value)); // 엑셀 가져오기 등 바깥에서 값이 바뀐 경우만 맞춥니다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <input
+      className={`${inputBase} w-20 text-right`}
+      inputMode="decimal"
+      value={text}
+      onChange={(e) => {
+        const t = e.target.value.replace(/[^0-9.,]/g, '');
+        setText(t);
+        onChange(parse(t));
+      }}
+      aria-label="배점"
+    />
+  );
 }
 
 const sig = (cs: Criterion[]) => JSON.stringify(cs.map((c) => [c.id, c.name, c.maxScore]));
@@ -108,7 +134,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
 
       {importMsg && <Notice tone={importMsg.tone}>{importMsg.text}</Notice>}
 
-      <section className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <Field label="과제 이름 (필수)" hint="구글 시트의 탭 이름으로도 쓰입니다.">
           <input className={inputCls} value={a.name} maxLength={60} onChange={(e) => setA({ ...a, name: e.target.value })} placeholder="예: 1주차 보고서 작성" />
         </Field>
@@ -127,7 +153,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-gray-700">평가 항목 <span className="text-sm font-medium text-gray-400">· {a.criteria.length}개 · 만점 {total}점</span></h3>
-          <button onClick={() => setA({ ...a, criteria: [...a.criteria, newCriterion()] })} className={btnGhost}><Plus className="w-4 h-4" /> 항목 추가</button>
+          <button onClick={() => setA({ ...a, criteria: [...a.criteria, newCriterion()] })} className={btnAccent}><Plus className="w-4 h-4" /> 항목 추가</button>
         </div>
 
         {structureChanged && hasHistory && (
@@ -135,30 +161,24 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
         )}
 
         {a.criteria.map((c, i) => (
-          <div key={c.id} className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
+          <div key={c.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-start gap-3">
               <span className="w-7 h-7 rounded-full bg-[#1a3a6b] text-white text-xs font-bold flex items-center justify-center mt-1.5">{i + 1}</span>
               <div className="flex-1 min-w-[180px]">
                 <input className={inputCls} value={c.name} maxLength={60} placeholder="항목 이름 (예: 논리적 구성)" onChange={(e) => setCriterion(i, { name: e.target.value })} />
               </div>
               <div className="flex items-center gap-1.5">
-                <input
-                  className={`${inputBase} w-20 text-right`}
-                  type="number"
-                  min={1}
-                  value={Number.isFinite(c.maxScore) ? c.maxScore : ''}
-                  onChange={(e) => setCriterion(i, { maxScore: e.target.value === '' ? NaN : Math.round(Number(e.target.value)) })}
-                />
+                <ScoreInput value={c.maxScore} onChange={(n) => setCriterion(i, { maxScore: n })} />
                 <span className="text-sm text-gray-500">점</span>
               </div>
-              <div className="flex">
-                <button onClick={() => move(i, -1)} disabled={i === 0} className="p-2 text-gray-400 hover:text-gray-700 disabled:opacity-30" title="위로"><ArrowUp className="w-4 h-4" /></button>
-                <button onClick={() => move(i, 1)} disabled={i === a.criteria.length - 1} className="p-2 text-gray-400 hover:text-gray-700 disabled:opacity-30" title="아래로"><ArrowDown className="w-4 h-4" /></button>
+              <div className="flex gap-1.5">
+                <button onClick={() => move(i, -1)} disabled={i === 0} className={btnIcon} title="위로"><ArrowUp className="w-4 h-4" /></button>
+                <button onClick={() => move(i, 1)} disabled={i === a.criteria.length - 1} className={btnIcon} title="아래로"><ArrowDown className="w-4 h-4" /></button>
                 <button
                   onClick={() => setA({ ...a, criteria: [...a.criteria.slice(0, i + 1), { ...c, id: newId(), name: `${c.name} (복사)` }, ...a.criteria.slice(i + 1)] })}
-                  className="p-2 text-gray-400 hover:text-gray-700" title="복제"
+                  className={btnIcon} title="복제"
                 ><Copy className="w-4 h-4" /></button>
-                <button onClick={() => setA({ ...a, criteria: a.criteria.filter((_, k) => k !== i) })} className="p-2 text-gray-400 hover:text-red-500" title="삭제"><Trash2 className="w-4 h-4" /></button>
+                <button onClick={() => setA({ ...a, criteria: a.criteria.filter((_, k) => k !== i) })} className={btnIconDanger} title="삭제"><Trash2 className="w-4 h-4" /></button>
               </div>
             </div>
 
@@ -172,7 +192,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
                 <button
                   onClick={() => setCriterion(i, { levels: [...c.levels, { label: '', description: '' }].slice(0, 6) })}
                   disabled={c.levels.length >= 6}
-                  className="text-xs font-bold text-blue-600 hover:underline disabled:text-gray-300"
+                  className={btnAccentSm}
                 >+ 수준 추가</button>
               </div>
               <div className="space-y-2">
@@ -190,11 +210,11 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
                       placeholder="이 수준이 되려면 어떤 모습이어야 하는지"
                       onChange={(e) => setCriterion(i, { levels: c.levels.map((x, n) => (n === k ? { ...x, description: e.target.value } : x)) })}
                     />
-                    <button onClick={() => setCriterion(i, { levels: c.levels.filter((_, n) => n !== k) })} className="p-2 text-gray-300 hover:text-red-500" title="수준 삭제"><Trash2 className="w-4 h-4" /></button>
+                    <button onClick={() => setCriterion(i, { levels: c.levels.filter((_, n) => n !== k) })} className={btnIconDanger} title="수준 삭제"><Trash2 className="w-4 h-4" /></button>
                   </div>
                 ))}
                 {c.levels.length === 0 && (
-                  <button onClick={() => setCriterion(i, { levels: emptyLevels() })} className="text-xs text-gray-400 hover:underline">수준별 기준 칸 다시 만들기</button>
+                  <button onClick={() => setCriterion(i, { levels: emptyLevels() })} className={btnGhostSm}>수준별 기준 칸 다시 만들기</button>
                 )}
               </div>
             </div>
@@ -212,7 +232,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
 
       {errors.length > 0 && <Notice tone="error">{errors.join('\n')}</Notice>}
 
-      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-gray-100 px-6 py-3 flex items-center justify-between z-30">
+      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 px-6 py-3 flex items-center justify-between z-30">
         <span className="text-sm text-gray-500">만점 <b className="text-[#1a3a6b]">{total}점</b></span>
         <div className="flex gap-2">
           <button onClick={onCancel} className={btnGhost}>취소</button>

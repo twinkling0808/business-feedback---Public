@@ -7,7 +7,20 @@
 
 body {
   font-family: var(--font-sans);
-  background-color: #ffffff;
+  background-color: #eef2f8;
   color: #1a1a1a;
 }
 
+
+/* 체크박스·라디오도 남색으로, 키보드 포커스는 어디서든 보이게 */
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: #1a3a6b;
+}
+
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}

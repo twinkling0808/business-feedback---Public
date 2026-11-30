@@ -7,6 +7,8 @@ import { Notice, btnGhost, inputBase, inputCls } from '../ui';
 import type { AdminCall } from './AdminView';
 
 const LONG_COLS = ['종합 피드백', '항목별 피드백', '개선 요청', '요청 원문'];
+/** 표에서는 숨기고 행을 펼쳤을 때만 보여 주는 보조 정보 (표가 옆으로 길어지지 않게) */
+const MINOR_COLS = ['모델', '루브릭 버전'];
 
 export default function SubmissionsTab({ call, assignments }: { call: AdminCall; assignments: Assignment[] }) {
   const [assignmentId, setAssignmentId] = useState(assignments[0]?.id ?? '');
@@ -40,9 +42,11 @@ export default function SubmissionsTab({ call, assignments }: { call: AdminCall;
   }, [assignmentId]);
 
   const view = useMemo(() => {
-    if (!table) return { shortIdx: [] as number[], longIdx: [] as number[], rows: [] as string[][] };
+    if (!table) return { shortIdx: [] as number[], tableIdx: [] as number[], longIdx: [] as number[], minorIdx: [] as number[], rows: [] as string[][] };
     const longIdx = table.headers.map((h, i) => (LONG_COLS.includes(h) ? i : -1)).filter((i) => i >= 0);
-    const shortIdx = table.headers.map((_, i) => i).filter((i) => !longIdx.includes(i));
+    const minorIdx = table.headers.map((h, i) => (MINOR_COLS.includes(h) ? i : -1)).filter((i) => i >= 0);
+    const shortIdx = table.headers.map((_, i) => i).filter((i) => !longIdx.includes(i)); // 점수 CSV에 들어가는 열
+    const tableIdx = shortIdx.filter((i) => !minorIdx.includes(i)); // 표에 보이는 열
     let rows = table.rows.filter((r) => r[1]);
     if (latestOnly) {
       const latest = new Map<string, string[]>();
@@ -51,7 +55,7 @@ export default function SubmissionsTab({ call, assignments }: { call: AdminCall;
     }
     const q = search.trim().toLowerCase();
     if (q) rows = rows.filter((r) => `${r[1]} ${r[2]}`.toLowerCase().includes(q));
-    return { shortIdx, longIdx, rows };
+    return { shortIdx, tableIdx, longIdx, minorIdx, rows };
   }, [table, latestOnly, search]);
 
   const exportCsv = (full: boolean) => {
@@ -111,25 +115,43 @@ export default function SubmissionsTab({ call, assignments }: { call: AdminCall;
       {loading && !table && <div className="flex justify-center py-16 text-gray-400"><Loader2 className="w-8 h-8 animate-spin" /></div>}
 
       {table && (
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
           <p className="px-4 py-2 text-xs text-gray-400 border-b border-gray-50">
             시트 탭 "{table.sheetName}" · {view.rows.length}명{latestOnly ? ' (학생별 최신)' : ` (피드백 ${table.rows.length}건)`}
           </p>
           <table className="w-full text-sm text-left border-collapse">
             <thead className="bg-gray-50">
               <tr>
-                {view.shortIdx.map((i) => <th key={i} className="px-3 py-2.5 font-semibold text-gray-600 border-b whitespace-nowrap">{table.headers[i]}</th>)}
+                {view.tableIdx.map((i) => {
+                  const h = table.headers[i];
+                  // 평가항목 이름이 길면 폭 7~10rem 안에서 최대 두 줄로 보여 주고(넘치면 …), 전체 이름은 마우스를 올리면 나옵니다.
+                  // 짧은 제목(학번·총점 등)은 한 줄로 둡니다.
+                  const long = h.length > 8;
+                  return (
+                    <th
+                      key={i}
+                      className={`px-3 py-2.5 font-semibold text-gray-600 border-b align-bottom leading-snug ${long ? 'min-w-[7rem] max-w-[10rem] break-keep' : 'whitespace-nowrap'}`}
+                    >
+                      {long ? <span className="line-clamp-2" title={h}>{h}</span> : h}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
               {view.rows.map((r, n) => (
                 <Fragment key={`${r[0]}-${r[1]}-${n}`}>
                   <tr className="hover:bg-gray-50 border-b border-gray-50 cursor-pointer" onClick={() => setOpenRow(openRow === n ? null : n)}>
-                    {view.shortIdx.map((i) => <td key={i} className="px-3 py-2.5 whitespace-nowrap text-gray-700">{r[i]}</td>)}
+                    {view.tableIdx.map((i) => <td key={i} className="px-3 py-2.5 whitespace-nowrap text-gray-700">{r[i]}</td>)}
                   </tr>
                   {openRow === n && (
                     <tr className="bg-blue-50/30">
-                      <td colSpan={view.shortIdx.length} className="px-4 py-4">
+                      <td colSpan={view.tableIdx.length} className="px-4 py-4">
+                        {view.minorIdx.length > 0 && (
+                          <p className="text-xs text-slate-500 mb-3">
+                            {view.minorIdx.map((i) => `${table.headers[i]}: ${r[i] || '-'}`).join('  ·  ')}
+                          </p>
+                        )}
                         <div className="grid md:grid-cols-2 gap-4">
                           {view.longIdx.map((i) => (
                             <div key={i}>
