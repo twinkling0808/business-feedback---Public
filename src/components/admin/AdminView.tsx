@@ -75,7 +75,7 @@ export default function AdminView({ onBack }: { onBack: () => void }) {
 
   const tabs: { id: Tab; label: string; icon: typeof LayoutList }[] = [
     { id: 'assignments', label: '과제·루브릭', icon: LayoutList },
-    { id: 'submissions', label: '제출 기록', icon: ClipboardList },
+    { id: 'submissions', label: '피드백 기록', icon: ClipboardList },
     { id: 'persona', label: '페르소나·AI 설정', icon: UserCog },
     { id: 'access', label: '키·접속 설정', icon: KeyRound },
   ];

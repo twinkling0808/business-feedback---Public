@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import type { HistoryItem, KeyMode, PublicAssignment, StudentInfo } from './types';
+import type { HistoryItem, KeyMode, LoginData, PublicAssignment, StudentInfo } from './types';
 import { callGas } from './lib/api';
 import StudentEntry from './components/StudentEntry';
 import FeedbackBoard from './components/FeedbackBoard';
 import AdminView from './components/admin/AdminView';
+import DemoBanner from './demo/DemoBanner';
 
 type View = 'entry' | 'main' | 'admin';
 
@@ -38,11 +39,19 @@ export default function App() {
   const [view, setView] = useState<View>('entry');
   const [session, setSession] = useState<Session | null>(null);
   const [assignments, setAssignments] = useState<PublicAssignment[]>([]);
+  const [usage, setUsage] = useState<Record<string, number>>({});
+  const [maxAttempts, setMaxAttempts] = useState(2);
   const [history, setHistory] = useState<HistoryItem[]>([]);
 
   const refreshAssignments = useCallback(async (s: Session) => {
-    const data = await callGas<{ assignments: PublicAssignment[] }>({ action: 'assignments', accessCode: s.info.accessCode });
+    const data = await callGas<Pick<LoginData, 'assignments' | 'usage' | 'maxAttempts'>>({
+      action: 'assignments',
+      accessCode: s.info.accessCode,
+      studentId: s.info.studentId,
+    });
     setAssignments(data.assignments);
+    setUsage(data.usage ?? {});
+    setMaxAttempts(data.maxAttempts);
   }, []);
 
   // 새로고침해도 로그인 상태 유지 (탭을 닫으면 사라지는 sessionStorage)
@@ -57,10 +66,12 @@ export default function App() {
       .catch(() => saveSession(null));
   }, [refreshAssignments]);
 
-  const handleStart = (info: StudentInfo, data: { keyMode: KeyMode; siteTitle: string; assignments: PublicAssignment[] }) => {
+  const handleStart = (info: StudentInfo, data: LoginData) => {
     const s: Session = { info, siteTitle: data.siteTitle, keyMode: data.keyMode };
     setSession(s);
     setAssignments(data.assignments);
+    setUsage(data.usage ?? {});
+    setMaxAttempts(data.maxAttempts);
     saveSession(s);
     setView('main');
   };
@@ -69,12 +80,14 @@ export default function App() {
     saveSession(null);
     setSession(null);
     setAssignments([]);
+    setUsage({});
     setHistory([]);
     setView('entry');
   };
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+      {import.meta.env.VITE_DEMO ? <DemoBanner compact={view !== 'entry'} /> : null}
       <AnimatePresence mode="wait">
         {view === 'entry' && (
           <motion.div key="entry" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="flex-1 flex items-center justify-center p-4">
@@ -88,6 +101,9 @@ export default function App() {
               student={session.info}
               siteTitle={session.siteTitle}
               assignments={assignments}
+              usage={usage}
+              maxAttempts={maxAttempts}
+              onAttempt={(id, n) => setUsage((u) => ({ ...u, [id]: n }))}
               history={history}
               onHistoryChange={setHistory}
               onRefreshAssignments={() => refreshAssignments(session)}

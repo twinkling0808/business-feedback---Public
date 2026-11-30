@@ -144,10 +144,22 @@ export default function SettingsTab({ call, settings, onSaved }: Props) {
           <Field label="최대 출력 토큰" hint="추론형 모델은 16000 이상을 권장합니다.">
             <input className={inputCls} type="number" min={1000} max={64000} value={s.maxTokens} onChange={(e) => setS({ ...s, maxTokens: Number(e.target.value) })} />
           </Field>
-          <Field label="학생별 시간당 요청 한도 (과제별)" hint="같은 학생이 같은 과제에 1시간 동안 요청할 수 있는 횟수입니다.">
-            <input className={inputCls} type="number" min={1} max={200} value={s.hourlyLimit} onChange={(e) => setS({ ...s, hourlyLimit: Number(e.target.value) })} />
+          <Field label="과제당 학생별 피드백 횟수 (0 = 제한 없음)" hint="같은 학생이 같은 과제에서 피드백을 받을 수 있는 총 횟수입니다. 오류로 실패한 요청은 횟수에 포함되지 않습니다.">
+            <input className={inputCls} type="number" min={0} max={100} value={s.maxAttempts} onChange={(e) => setS({ ...s, maxAttempts: Number(e.target.value) })} />
           </Field>
         </div>
+        <Field label="시트에 저장하는 범위">
+          <div className="space-y-2">
+            <label className="flex gap-2 text-sm text-gray-700">
+              <input type="radio" className="mt-1" name="store" checked={s.storeMode === 'full'} onChange={() => setS({ ...s, storeMode: 'full' })} />
+              <span><b>전체 저장</b> — 학번·이름·점수와 학생이 올린 내용, 피드백 전문</span>
+            </label>
+            <label className="flex gap-2 text-sm text-gray-700">
+              <input type="radio" className="mt-1" name="store" checked={s.storeMode === 'scores'} onChange={() => setS({ ...s, storeMode: 'scores' })} />
+              <span><b>점수·이용 기록만 저장</b> — 올린 내용과 피드백 문장은 시트에 남기지 않음 (개인정보 부담이 적음)</span>
+            </label>
+          </div>
+        </Field>
       </section>
 
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}

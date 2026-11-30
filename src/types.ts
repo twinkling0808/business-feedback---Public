@@ -1,5 +1,6 @@
 export type KeyMode = 'professor' | 'student' | 'either';
 export type FeedbackStyle = 'questions' | 'hints' | 'direct';
+export type StoreMode = 'full' | 'scores';
 
 export interface Level {
   label: string;
@@ -63,7 +64,9 @@ export interface Settings {
   commonInstruction: string;
   keyMode: KeyMode;
   model: string;
-  hourlyLimit: number;
+  /** 과제당 학생별 피드백 횟수 (0 = 제한 없음) */
+  maxAttempts: number;
+  storeMode: StoreMode;
   temperature: number | null;
   maxTokens: number;
 }
@@ -72,6 +75,16 @@ export interface SecretsInfo {
   hasApiKey: boolean;
   apiKeyTail: string;
   accessCode: string;
+}
+
+export interface LoginData {
+  keyMode: KeyMode;
+  siteTitle: string;
+  maxAttempts: number;
+  storeMode: StoreMode;
+  assignments: PublicAssignment[];
+  /** 과제 id → 이 학생이 이미 받은 피드백 횟수 */
+  usage: Record<string, number>;
 }
 
 export interface StudentInfo {

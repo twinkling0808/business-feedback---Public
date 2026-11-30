@@ -77,7 +77,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
     const problems = validateAssignment(a);
     setErrors(problems);
     if (problems.length) return;
-    if (structureChanged && hasHistory && !window.confirm('평가 항목의 이름·배점·개수가 바뀌었습니다. 이미 제출 기록이 있으면 기록은 그대로 두고 새 시트 탭(v2…)에 이어서 저장합니다. 계속할까요?')) return;
+    if (structureChanged && hasHistory && !window.confirm('평가 항목의 이름·배점·개수가 바뀌었습니다. 이미 피드백 기록이 있으면 기록은 그대로 두고 새 시트 탭(v2…)에 이어서 저장합니다. 계속할까요?')) return;
     setSaving(true);
     try {
       const res = await call<{ assignments: Assignment[] }>({ action: 'adminSaveAssignment', assignment: a });
@@ -131,7 +131,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
         </div>
 
         {structureChanged && hasHistory && (
-          <Notice tone="warn">평가 항목의 이름·배점·개수를 바꾸면, 이미 저장된 제출 기록은 그대로 두고 새 시트 탭(v{initial.rubricVersion + 1})에 이어서 저장됩니다. 설명·수준별 기준만 고치면 새 탭이 생기지 않습니다.</Notice>
+          <Notice tone="warn">평가 항목의 이름·배점·개수를 바꾸면, 이미 저장된 피드백 기록은 그대로 두고 새 시트 탭(v{initial.rubricVersion + 1})에 이어서 저장됩니다. 설명·수준별 기준만 고치면 새 탭이 생기지 않습니다.</Notice>
         )}
 
         {a.criteria.map((c, i) => (

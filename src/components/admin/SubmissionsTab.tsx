@@ -6,7 +6,7 @@ import { downloadCsv } from '../../lib/csv';
 import { Notice, btnGhost, inputBase, inputCls } from '../ui';
 import type { AdminCall } from './AdminView';
 
-const LONG_COLS = ['종합 피드백', '항목별 피드백', '개선 요청', '제출 원문'];
+const LONG_COLS = ['종합 피드백', '항목별 피드백', '개선 요청', '요청 원문'];
 
 export default function SubmissionsTab({ call, assignments }: { call: AdminCall; assignments: Assignment[] }) {
   const [assignmentId, setAssignmentId] = useState(assignments[0]?.id ?? '');
@@ -96,7 +96,7 @@ export default function SubmissionsTab({ call, assignments }: { call: AdminCall;
           <input className={`${inputBase} pl-9 w-56`} placeholder="학번 또는 이름 검색" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <label className="flex items-center gap-2 text-sm text-gray-600 pb-2.5">
-          <input type="checkbox" checked={latestOnly} onChange={(e) => setLatestOnly(e.target.checked)} /> 학생별 최신 제출만
+          <input type="checkbox" checked={latestOnly} onChange={(e) => setLatestOnly(e.target.checked)} /> 학생별 최신 기록만
         </label>
         <div className="flex gap-2 ml-auto">
           <button onClick={() => load()} disabled={loading} className={btnGhost}>
@@ -113,7 +113,7 @@ export default function SubmissionsTab({ call, assignments }: { call: AdminCall;
       {table && (
         <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto">
           <p className="px-4 py-2 text-xs text-gray-400 border-b border-gray-50">
-            시트 탭 "{table.sheetName}" · {view.rows.length}명{latestOnly ? ' (학생별 최신)' : ` (제출 ${table.rows.length}건)`}
+            시트 탭 "{table.sheetName}" · {view.rows.length}명{latestOnly ? ' (학생별 최신)' : ` (피드백 ${table.rows.length}건)`}
           </p>
           <table className="w-full text-sm text-left border-collapse">
             <thead className="bg-gray-50">
@@ -145,7 +145,7 @@ export default function SubmissionsTab({ call, assignments }: { call: AdminCall;
               ))}
             </tbody>
           </table>
-          {view.rows.length === 0 && !loading && <p className="text-center text-gray-400 py-12">제출 기록이 없습니다.</p>}
+          {view.rows.length === 0 && !loading && <p className="text-center text-gray-400 py-12">피드백 기록이 없습니다.</p>}
         </div>
       )}
     </div>

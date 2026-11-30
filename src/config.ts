@@ -5,3 +5,6 @@
  * (이 주소는 비밀이 아닙니다. 접근은 수강 코드·관리자 비밀번호로 막습니다.)
  */
 export const GAS_URL: string = (import.meta.env.VITE_GAS_URL as string | undefined) ?? '';
+
+/** 서버를 쓸 수 있는 상태인지 (체험판은 브라우저 안의 가짜 서버를 씁니다) */
+export const HAS_BACKEND: boolean = !!import.meta.env.VITE_DEMO || GAS_URL !== '';

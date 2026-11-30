@@ -1,18 +1,12 @@
 import { useEffect, useState } from 'react';
 import { GraduationCap, KeyRound, Loader2, ShieldCheck, User } from 'lucide-react';
-import type { KeyMode, PublicAssignment, StudentInfo } from '../types';
+import type { KeyMode, LoginData, StoreMode, StudentInfo } from '../types';
 import { callGas, errorMessage } from '../lib/api';
-import { GAS_URL } from '../config';
+import { HAS_BACKEND } from '../config';
 import { Field, Notice, btnPrimary, inputCls } from './ui';
 
-interface LoginResponse {
-  keyMode: KeyMode;
-  siteTitle: string;
-  assignments: PublicAssignment[];
-}
-
 interface Props {
-  onStart: (info: StudentInfo, data: LoginResponse) => void;
+  onStart: (info: StudentInfo, data: LoginData) => void;
   onAdmin: () => void;
 }
 
@@ -23,15 +17,19 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
   const [apiKey, setApiKey] = useState('');
   const [keyMode, setKeyMode] = useState<KeyMode>('professor');
   const [siteTitle, setSiteTitle] = useState('AI 과제 피드백');
+  const [storeMode, setStoreMode] = useState<StoreMode>('full');
+  const [maxAttempts, setMaxAttempts] = useState(2);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!GAS_URL) return;
-    callGas<{ keyMode: KeyMode; siteTitle: string }>({ action: 'publicInfo' })
+    if (!HAS_BACKEND) return;
+    callGas<{ keyMode: KeyMode; siteTitle: string; storeMode: StoreMode; maxAttempts: number }>({ action: 'publicInfo' })
       .then((d) => {
         setKeyMode(d.keyMode);
         setSiteTitle(d.siteTitle);
+        setStoreMode(d.storeMode);
+        setMaxAttempts(d.maxAttempts);
       })
       .catch(() => { /* 기본값 유지: 로그인 시 다시 확인됩니다 */ });
   }, []);
@@ -52,7 +50,7 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
         accessCode: accessCode.trim(),
         apiKey: canUseOwnKey ? apiKey.trim() : '',
       };
-      const data = await callGas<LoginResponse>({ action: 'login', ...info });
+      const data = await callGas<LoginData>({ action: 'login', ...info });
       onStart(info, data);
     } catch (e) {
       setError(errorMessage(e));
@@ -68,10 +66,13 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
           <GraduationCap className="text-white w-8 h-8" />
         </div>
         <h1 className="text-2xl font-bold text-[#1a3a6b] text-center">{siteTitle}</h1>
-        <p className="text-gray-500 text-sm mt-2">학생 정보를 입력하고 시작하세요</p>
+        <p className="text-gray-500 text-sm mt-2 text-center leading-relaxed">
+          이미 작성한 과제를 올려 AI 피드백을 받아보세요.
+          {maxAttempts > 0 ? <><br />과제당 최대 {maxAttempts}회까지 받을 수 있습니다.</> : null}
+        </p>
       </div>
 
-      {!GAS_URL && (
+      {!HAS_BACKEND && (
         <div className="mb-6">
           <Notice tone="error">백엔드 주소(GAS_URL)가 설정되지 않았습니다. 교수자는 docs/SETUP.md 의 설정을 마쳐주세요.</Notice>
         </div>
@@ -147,14 +148,17 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
 
         {error && <Notice tone="error">{error}</Notice>}
 
-        <button type="submit" disabled={!isValid || loading || !GAS_URL} className={`${btnPrimary} w-full py-3.5 text-base`}>
+        <button type="submit" disabled={!isValid || loading || !HAS_BACKEND} className={`${btnPrimary} w-full py-3.5 text-base`}>
           {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : null}
           {loading ? '확인 중...' : '시작하기'}
         </button>
       </form>
 
       <p className="text-[11px] text-gray-400 leading-relaxed mt-6">
-        제출한 내용은 AI 분석을 위해 외부 AI 서비스로 전송되고, 학번·이름과 함께 교수자의 시트에 저장됩니다.
+        올린 내용은 AI 분석을 위해 외부 AI 서비스로 전송됩니다.{' '}
+        {storeMode === 'full'
+          ? '학번·이름·점수와 함께 올린 내용 및 피드백이 교수자의 시트에 저장됩니다.'
+          : '학번·이름·점수와 이용 기록이 교수자의 시트에 저장되며, 올린 내용과 피드백 문장은 저장되지 않습니다.'}
       </p>
       <button onClick={onAdmin} className="mt-4 w-full text-center text-xs text-gray-400 hover:text-gray-600 hover:underline">
         교수자 관리 화면

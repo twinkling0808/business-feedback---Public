@@ -60,7 +60,7 @@ describe('GAS 백엔드', () => {
       const a = await saveRubric();
       expect(a.sheetName).toBe('1주차 보고서');
       const sh = env.ss.getSheetByName('1주차 보고서')!;
-      expect(sh.data[0]).toEqual(['제출시각', '학번', '이름', '회차', '총점', '만점', '논리적 구성 (20)', '문장 표현 (30)', '종합 피드백', '항목별 피드백', '개선 요청', '제출 원문', '모델', '루브릭 버전']);
+      expect(sh.data[0]).toEqual(['요청시각', '학번', '이름', '회차', '총점', '만점', '논리적 구성 (20)', '문장 표현 (30)', '종합 피드백', '항목별 피드백', '개선 요청', '요청 원문', '모델', '루브릭 버전']);
     });
 
     it('기본 과제·루브릭이 하나도 없는 상태로 시작한다', () => {
@@ -201,9 +201,9 @@ describe('GAS 백엔드', () => {
       expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).result.totalScore).toBe(3);
     });
 
-    it('같은 학생의 재제출은 회차가 올라간다', async () => {
+    it('같은 학생이 다시 요청하면 회차가 올라가고, 다른 학생은 1회부터 시작한다', async () => {
       const a = await saveRubric();
-      for (let i = 1; i <= 3; i++) {
+      for (let i = 1; i <= 2; i++) {
         env.reply(200, goodReply());
         expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).attempt).toBe(i);
       }
@@ -251,7 +251,7 @@ describe('GAS 백엔드', () => {
       env.reply(200, llm({ unreadable: true, overall: '', strengths: [], improvements: [], criteria: [] }));
       expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'UNREADABLE' });
       expect(env.ss.getSheetByName('1주차 보고서')!.data).toHaveLength(1);
-      expect(env.cache[`rl_20241234_${a.id}`]).toBe('0');
+      expect(env.post({ action: 'login', ...student }).usage).toEqual({ [a.id]: 0 }); // 횟수 차감 없음
     });
 
     it('빈 제출·잘못된 입력은 AI를 부르기 전에 거부한다', async () => {
@@ -269,14 +269,81 @@ describe('GAS 백엔드', () => {
       expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'NO_ASSIGNMENT' });
     });
 
-    it('시간당 요청 한도를 넘으면 거부한다', async () => {
+    it('과제당 피드백은 기본 2회까지이고, 3번째는 AI를 부르지 않고 거부한다', async () => {
       const a = await saveRubric();
-      env.post({ action: 'adminSaveSettings', ...admin, settings: { hourlyLimit: 2 } });
+      expect(env.post({ action: 'login', ...student }).maxAttempts).toBe(2);
+      for (let i = 1; i <= 2; i++) {
+        env.reply(200, goodReply());
+        const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+        expect(res).toMatchObject({ ok: true, attempt: i, maxAttempts: 2 });
+      }
+      const callsBefore = env.calls.length;
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'LIMIT' });
+      expect(env.calls.length).toBe(callsBefore);
+      expect(env.post({ action: 'login', ...student }).usage[a.id]).toBe(2);
+    });
+
+    it('횟수는 과제별로 따로 센다', async () => {
+      const a = await saveRubric();
+      const b = await saveRubric({ name: '2주차 보고서' });
       for (let i = 0; i < 2; i++) {
         env.reply(200, goodReply());
-        expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(true);
+        env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
       }
-      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'RATE' });
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, assignmentId: b.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: true, attempt: 1 });
+      expect(env.post({ action: 'login', ...student }).usage).toEqual({ [a.id]: 2, [b.id]: 1 });
+    });
+
+    it('루브릭 버전이 바뀌어 탭이 나뉘어도 횟수는 합산한다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      const v2 = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, criteria: [{ ...a.criteria[0], maxScore: 40 }, a.criteria[1]] } }).assignment;
+      expect(v2.sheetName).toBe('1주차 보고서 v2');
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: true, attempt: 2 });
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'LIMIT' });
+    });
+
+    it('횟수 제한을 0으로 하면 제한이 없고, 3으로 바꾸면 3회까지 가능하다', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { maxAttempts: 0 } });
+      for (let i = 1; i <= 5; i++) {
+        env.reply(200, goodReply());
+        expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).attempt).toBe(i);
+      }
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { maxAttempts: 7 } });
+      expect(env.post({ action: 'login', ...student }).maxAttempts).toBe(7);
+    });
+
+    it('실패한 요청(AI 오류·읽기 불가)은 횟수를 쓰지 않는다', async () => {
+      const a = await saveRubric();
+      env.reply(500, 'x'); env.reply(500, 'x'); env.reply(500, 'x');
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(false);
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: true, attempt: 1 });
+    });
+
+    it('같은 학생·과제의 동시 요청은 한 번만 처리한다', async () => {
+      const a = await saveRubric();
+      env.cache[`inflight_20241234_${a.id}`] = '1'; // 앞선 요청이 처리 중인 상태
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'IN_PROGRESS' });
+      expect(env.calls).toHaveLength(0);
+    });
+
+    it('저장 범위를 "점수·이용 기록만"으로 하면 원문과 피드백은 시트에 남기지 않는다', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { storeMode: 'scores' } });
+      env.reply(200, goodReply());
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '개인적인 초안 내용이 들어 있는 문서입니다.' });
+      expect(res.ok).toBe(true);
+      expect(res.result.overall).toContain('양호'); // 학생에게는 그대로 보여 줌
+      const row = env.ss.getSheetByName('1주차 보고서')!.data[1];
+      expect(row.slice(1, 8)).toEqual(['20241234', '홍길동', 1, 38, 50, 17, 21]);
+      expect(row.slice(8, 12)).toEqual(['', '', '', '']);
+      expect(JSON.stringify(env.ss.sheets.map((s) => s.data))).not.toContain('개인적인 초안');
+      expect(env.post({ action: 'publicInfo' }).storeMode).toBe('scores');
     });
 
     it('시트가 수식으로 해석하지 않도록 위험한 입력에 작은따옴표를 붙인다', async () => {
@@ -389,7 +456,7 @@ describe('GAS 백엔드', () => {
       const submit = await setup();
       for (let i = 0; i < 3; i++) env.reply(429, 'busy');
       expect(submit()).toMatchObject({ ok: false, code: 'BUSY' });
-      expect(Object.values(env.cache)).toContain('0');
+      expect(Object.keys(env.cache).filter((k) => k.startsWith('inflight_'))).toEqual([]); // 처리 중 표시 해제
     });
 
     it('모델이 temperature를 지원하지 않으면 빼고 다시 요청한다', async () => {
@@ -432,8 +499,8 @@ describe('GAS 백엔드', () => {
     });
 
     it('설정을 저장하면 범위를 보정하고 새 값이 다음 호출에 쓰인다', () => {
-      const res = env.post({ action: 'adminSaveSettings', ...admin, settings: { model: 'gemini-3.7-flash', temperature: 9, maxTokens: 5, hourlyLimit: 9999, keyMode: 'weird', persona: { strictness: 99, feedbackStyle: 'x', maxIssues: 0 } } });
-      expect(res.settings).toMatchObject({ model: 'gemini-3.7-flash', temperature: 0, maxTokens: 16000, hourlyLimit: 10, keyMode: 'professor' });
+      const res = env.post({ action: 'adminSaveSettings', ...admin, settings: { model: 'gemini-3.7-flash', temperature: 9, maxTokens: 5, maxAttempts: 9999, storeMode: 'weird', keyMode: 'weird', persona: { strictness: 99, feedbackStyle: 'x', maxIssues: 0 } } });
+      expect(res.settings).toMatchObject({ model: 'gemini-3.7-flash', temperature: 0, maxTokens: 16000, maxAttempts: 2, storeMode: 'full', keyMode: 'professor' });
       expect(res.settings.persona).toMatchObject({ strictness: 4, feedbackStyle: 'questions', maxIssues: 5 });
       expect(env.post({ action: 'adminLogin', ...admin }).settings.model).toBe('gemini-3.7-flash');
     });

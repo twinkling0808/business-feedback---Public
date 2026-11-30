@@ -12,6 +12,9 @@ interface Props {
   student: StudentInfo;
   siteTitle: string;
   assignments: PublicAssignment[];
+  usage: Record<string, number>;
+  maxAttempts: number;
+  onAttempt: (assignmentId: string, attempt: number) => void;
   history: HistoryItem[];
   onHistoryChange: (h: HistoryItem[]) => void;
   onRefreshAssignments: () => Promise<void>;
@@ -23,19 +26,22 @@ interface FeedbackResponse {
   result: FeedbackResult;
 }
 
-export default function FeedbackBoard({ student, siteTitle, assignments, history, onHistoryChange, onRefreshAssignments, onLogout }: Props) {
+export default function FeedbackBoard({ student, siteTitle, assignments, usage, maxAttempts, onAttempt, history, onHistoryChange, onRefreshAssignments, onLogout }: Props) {
   const [assignmentId, setAssignmentId] = useState('');
   const [inputText, setInputText] = useState('');
   const [file, setFile] = useState<{ name: string; prepared: PreparedFile } | null>(null);
   const [fileError, setFileError] = useState('');
   const [fileLoading, setFileLoading] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [showRubric, setShowRubric] = useState(true);
+  const [showRubric, setShowRubric] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef(history);
   historyRef.current = history;
 
   const selected = assignments.find((a) => a.id === assignmentId);
+  const usedOf = (id: string) => usage[id] ?? 0;
+  const remainingOf = (id: string) => (maxAttempts > 0 ? Math.max(0, maxAttempts - usedOf(id)) : Infinity);
+  const exhausted = !!selected && remainingOf(selected.id) === 0;
 
   useEffect(() => {
     if (assignmentId && !selected) setAssignmentId('');
@@ -78,7 +84,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
   const push = (items: HistoryItem[]) => onHistoryChange([...historyRef.current, ...items]);
 
   const submit = async () => {
-    if (isLoading || fileLoading || !selected) return;
+    if (isLoading || fileLoading || !selected || exhausted) return;
     const typed = inputText.trim();
     const extracted = file?.prepared.text ?? '';
     const images: PreparedImage[] = file?.prepared.images ?? [];
@@ -110,6 +116,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
         images,
       });
       push([{ id: `${Date.now()}-ai`, type: 'ai', timestamp: new Date().toISOString(), text: '', result: res.result, attempt: res.attempt }]);
+      onAttempt(selected.id, res.attempt);
       setFile(null);
     } catch (e) {
       push([{ id: `${Date.now()}-err`, type: 'error', timestamp: new Date().toISOString(), text: errorMessage(e) }]);
@@ -118,7 +125,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
     }
   };
 
-  const canSubmit = !!selected && (inputText.trim().length > 0 || !!file) && !isLoading && !fileLoading;
+  const canSubmit = !!selected && !exhausted && (inputText.trim().length > 0 || !!file) && !isLoading && !fileLoading;
 
   return (
     <div className="max-w-6xl mx-auto h-screen flex flex-col bg-white" {...getRootProps()}>
@@ -160,13 +167,13 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
         {/* 입력 영역 */}
         <section className="w-full md:w-[460px] p-4 sm:p-6 flex flex-col shrink-0 border-b md:border-b-0 md:border-r border-gray-100 overflow-y-auto order-1">
           <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-bold text-gray-500 tracking-wider">1. 과제 선택</p>
+            <p className="text-xs font-bold text-gray-500 tracking-wider">1. 피드백 받을 과제 선택 {maxAttempts > 0 && <span className="font-medium text-gray-400">(남은 횟수 / 과제당 {maxAttempts}회)</span>}</p>
             <button onClick={onRefreshAssignments} className="text-gray-400 hover:text-gray-600" title="과제 목록 새로고침">
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
           </div>
           {assignments.length === 0 ? (
-            <Notice tone="warn">지금 제출할 수 있는 과제가 없습니다. 교수자가 과제를 열어 두면 여기에 나타납니다.</Notice>
+            <Notice tone="warn">지금 피드백을 받을 수 있는 과제가 없습니다. 교수자가 과제를 열어 두면 여기에 나타납니다.</Notice>
           ) : (
             <div className="flex flex-wrap gap-2">
               {assignments.map((a) => (
@@ -178,6 +185,11 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
                   }`}
                 >
                   {a.name}
+                  {maxAttempts > 0 && (
+                    <span className={`ml-1.5 text-[11px] font-medium ${a.id === assignmentId ? 'text-blue-100' : remainingOf(a.id) === 0 ? 'text-red-400' : 'text-gray-400'}`}>
+                      {remainingOf(a.id)}/{maxAttempts}회
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -239,11 +251,13 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
             </div>
           )}
 
+          {exhausted && <div className="mt-4"><Notice tone="warn">이 과제는 피드백을 {maxAttempts}회 모두 사용했습니다. 다른 과제를 선택해주세요.</Notice></div>}
+
           <button onClick={submit} disabled={!canSubmit} className={`${btnPrimary} mt-5 h-14 text-base`}>
             {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
             {isLoading ? '분석 중...' : 'AI 피드백 요청'}
           </button>
-          {!selected && assignments.length > 0 && <p className="text-xs text-gray-400 mt-2 text-center">먼저 과제를 선택해주세요.</p>}
+          {!selected && assignments.length > 0 && <p className="text-xs text-gray-400 mt-2 text-center">먼저 피드백 받을 과제를 선택해주세요.</p>}
         </section>
 
         {/* 결과 영역 */}
@@ -251,7 +265,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
           {history.length === 0 && !isLoading && (
             <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-gray-400 gap-3">
               <Bot className="w-12 h-12 opacity-20" />
-              <p className="font-medium text-center">과제를 고르고 문서를 입력하면<br />여기에 피드백이 나타납니다.</p>
+              <p className="font-medium text-center">과제를 고르고 1차 제출했던 내용을 올리면<br />여기에 피드백이 나타납니다.</p>
             </div>
           )}
           <AnimatePresence initial={false}>
@@ -272,7 +286,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, history
                   }`}
                 >
                   {item.result ? (
-                    <ResultCard result={item.result} attempt={item.attempt} />
+                    <ResultCard result={item.result} attempt={item.attempt} maxAttempts={maxAttempts} />
                   ) : (
                     <div className="whitespace-pre-wrap text-sm leading-relaxed">{item.text}</div>
                   )}
