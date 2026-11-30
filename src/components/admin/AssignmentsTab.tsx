@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Archive, CheckCircle, Edit2, Loader2, Plus } from 'lucide-react';
+import { Archive, CheckCircle, Edit2, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { Assignment } from '../../types';
 import { errorMessage } from '../../lib/api';
 import { newAssignment, totalScore } from '../../lib/rubric';
-import { Notice, btnIcon, btnPrimary } from '../ui';
+import { Notice, btnDangerSolid, btnGhost, btnIcon, btnIconDanger, btnPrimary } from '../ui';
 import type { AdminCall } from './AdminView';
 import AssignmentEditor from './AssignmentEditor';
 
@@ -13,10 +13,76 @@ interface Props {
   onChange: (a: Assignment[]) => void;
 }
 
+/** 과제 삭제 확인 창. 피드백 기록(시트 탭)을 함께 지울지 직접 고르게 합니다. */
+function DeleteDialog({ a, busy, error, onCancel, onConfirm }: {
+  a: Assignment;
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: (withSheets: boolean) => void;
+}) {
+  const records = a.recordCount ?? 0;
+  // 기록이 있으면 실수로 지우지 않도록 기본은 "탭은 남기기"
+  const [withSheets, setWithSheets] = useState(records === 0);
+  const tabs = a.sheets.map((s) => s.name);
+  return (
+    <div role="dialog" aria-modal="true" aria-label="과제 삭제" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+      <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <h3 className="text-lg font-bold text-red-700">과제 삭제</h3>
+        <p className="text-sm text-gray-700 leading-relaxed">
+          <b>"{a.name}"</b> 과제를 삭제합니다. 학생 화면에서 사라지고 평가 항목(루브릭)이 지워집니다. 이 작업은 되돌릴 수 없습니다.
+        </p>
+        <label className="flex gap-2 text-sm text-gray-800 items-start rounded-xl border border-slate-300 p-3">
+          <input type="checkbox" className="mt-1" checked={withSheets} onChange={(e) => setWithSheets(e.target.checked)} />
+          <span>
+            <b>시트의 기록 탭도 함께 삭제</b>
+            <span className="block text-xs text-slate-500 mt-0.5">
+              탭 {tabs.length}개 ({tabs.join(', ') || '없음'}) · 피드백 기록 {records}건
+            </span>
+          </span>
+        </label>
+        {withSheets && records > 0 && <Notice tone="error">피드백 기록 {records}건이 시트에서 영구히 삭제됩니다. 필요하면 먼저 CSV로 내려받아 두세요.</Notice>}
+        {!withSheets && <p className="text-xs text-slate-500">기록 탭은 시트에 그대로 남습니다. 나중에 같은 이름으로 과제를 만들면 새 탭에는 번호가 붙습니다.</p>}
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button onClick={onCancel} disabled={busy} className={btnGhost}>취소</button>
+          <button onClick={() => onConfirm(withSheets)} disabled={busy} className={btnDangerSolid}>
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />} 삭제
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AssignmentsTab({ call, assignments, onChange }: Props) {
   const [editing, setEditing] = useState<Assignment | null>(null);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState<Assignment | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [done, setDone] = useState('');
+
+  const remove = async (withSheets: boolean) => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      const res = await call<{ assignments: Assignment[]; removedTabs: string[] }>({
+        action: 'adminDeleteAssignment',
+        assignmentId: deleting.id,
+        deleteSheets: withSheets,
+      });
+      onChange(res.assignments);
+      setDone(`"${deleting.name}" 과제를 삭제했습니다.${res.removedTabs.length ? ` 함께 삭제한 시트 탭: ${res.removedTabs.join(', ')}` : ' 시트의 기록 탭은 남겨 두었습니다.'}`);
+      setDeleting(null);
+    } catch (e) {
+      setDeleteError(errorMessage(e));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const toggle = async (a: Assignment) => {
     setBusyId(a.id);
@@ -53,6 +119,7 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}
+      {done && <Notice tone="ok">{done}</Notice>}
 
       {assignments.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-gray-300 py-16 px-6 text-center text-gray-400">
@@ -70,9 +137,10 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
                 </div>
                 <div className="flex shrink-0 gap-1.5">
                   <button onClick={() => setEditing(a)} className={btnIcon} title="편집"><Edit2 className="w-4 h-4" /></button>
-                  <button onClick={() => toggle(a)} disabled={busyId === a.id} className={btnIcon} title={a.active ? '비활성화' : '활성화'}>
+                  <button onClick={() => toggle(a)} disabled={busyId === a.id} className={btnIcon} title={a.active ? '비활성화 (학생 화면에서 숨김)' : '활성화 (학생 화면에 공개)'}>
                     {busyId === a.id ? <Loader2 className="w-4 h-4 animate-spin" /> : a.active ? <Archive className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
                   </button>
+                  <button onClick={() => { setDeleteError(''); setDone(''); setDeleting(a); }} className={btnIconDanger} title="과제 삭제"><Trash2 className="w-4 h-4" /></button>
                 </div>
               </div>
               <ul className="space-y-1 mb-3">
@@ -81,12 +149,16 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
                 ))}
               </ul>
               <div className="flex justify-between text-xs border-t border-gray-50 pt-2 text-gray-400">
-                <span>시트 탭: {a.sheetName || '-'}{a.rubricVersion > 1 ? ` (루브릭 v${a.rubricVersion})` : ''}</span>
+                <span>시트 탭: {a.sheetName || '-'}{a.rubricVersion > 1 ? ` (루브릭 v${a.rubricVersion})` : ''} · 기록 {a.recordCount ?? 0}건</span>
                 <span className="font-bold text-[#1a3a6b]">만점 {totalScore(a.criteria)}점</span>
               </div>
             </div>
           ))}
         </div>
+      )}
+
+      {deleting && (
+        <DeleteDialog a={deleting} busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)} onConfirm={remove} />
       )}
     </div>
   );

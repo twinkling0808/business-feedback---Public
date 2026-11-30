@@ -29,6 +29,9 @@ export const btnGhost =
 export const btnAccent =
   `${btnBase} px-3 py-2 border border-[#1a3a6b] bg-blue-50 text-[#1a3a6b] font-bold hover:bg-blue-100 disabled:opacity-50`;
 
+export const btnDangerSolid =
+  `${btnBase} px-4 py-2.5 bg-red-700 text-white font-bold shadow-sm hover:bg-red-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none`;
+
 export const btnDanger =
   `${btnBase} px-3 py-2 border border-red-400 bg-white text-red-700 font-semibold hover:bg-red-50 disabled:opacity-50`;
 

@@ -36,6 +36,8 @@ export interface Assignment {
   sheetName: string;
   sheets: SheetRef[];
   updatedAt: string;
+  /** 관리자 화면에서만: 지금까지 쌓인 피드백 기록 수 */
+  recordCount?: number;
 }
 
 /** 학생에게 내려주는 과제 정보 (비공개 항목의 세부 기준은 비어 있음) */

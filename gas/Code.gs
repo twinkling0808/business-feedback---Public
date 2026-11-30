@@ -135,6 +135,7 @@ var HANDLERS = {
   adminSubmissions: handleAdminSubmissions_,
   adminSaveSettings: handleAdminSaveSettings_,
   adminSaveAssignment: handleAdminSaveAssignment_,
+  adminDeleteAssignment: handleAdminDeleteAssignment_,
   adminSaveSecrets: handleAdminSaveSecrets_,
   adminCheckKey: handleAdminCheckKey_
 };
@@ -238,7 +239,7 @@ function handleAdminLogin_(req) {
   return {
     ok: true,
     settings: getSettings_(),
-    assignments: readAssignments_(),
+    assignments: withRecordCounts_(readAssignments_()),
     secrets: secretsInfo_()
   };
 }
@@ -272,7 +273,48 @@ function handleAdminSaveAssignment_(req) {
     var prev = input.id ? findAssignment_(input.id) : null;
     if (!prev) input.id = input.id || Utilities.getUuid().slice(0, 8);
     var rec = saveAssignmentRecord_(input, prev);
-    return { ok: true, assignment: rec, assignments: readAssignments_() };
+    return { ok: true, assignment: rec, assignments: withRecordCounts_(readAssignments_()) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 과제를 삭제합니다. 루브릭(과제 목록의 행)은 항상 지우고,
+ * deleteSheets 가 true 일 때만 이 과제의 시트 탭(피드백 기록)까지 지웁니다. 되돌릴 수 없습니다.
+ */
+function handleAdminDeleteAssignment_(req) {
+  requireAdmin_(req);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var a = findAssignment_(String(req.assignmentId || ''));
+    if (!a) fail_('NO_ASSIGNMENT', '삭제할 과제를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.');
+    var ss = SpreadsheetApp.getActive();
+    var removedTabs = [];
+    if (req.deleteSheets === true) {
+      var others = readAssignments_().filter(function (o) { return o.id !== a.id; });
+      (a.sheets || []).forEach(function (ref) {
+        var name = String(ref.name);
+        if (name.charAt(0) === '_') return; // 설정용 시트는 절대 지우지 않음
+        var usedByOther = others.some(function (o) { return (o.sheets || []).some(function (r) { return r.name === name; }); });
+        if (usedByOther) return; // 다른 과제가 쓰는 탭은 지우지 않음
+        var sh = ss.getSheetByName(name);
+        if (sh) {
+          ss.deleteSheet(sh);
+          removedTabs.push(name);
+        }
+      });
+    }
+    var list = getSheet_(APP.SHEET_ASSIGNMENTS, ASSIGNMENT_HEADERS);
+    var values = list.getDataRange().getValues();
+    for (var i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === a.id) {
+        list.deleteRow(i + 1);
+        break;
+      }
+    }
+    return { ok: true, removedTabs: removedTabs, assignments: withRecordCounts_(readAssignments_()) };
   } finally {
     lock.releaseLock();
   }
@@ -775,6 +817,22 @@ function rowToAssignment_(r) {
     sheets: sheets,
     updatedAt: String(r[9] || '')
   };
+}
+
+/** 관리자 화면용: 과제마다 지금까지 쌓인 피드백 기록 수(모든 버전 탭 합계)를 붙입니다. */
+function withRecordCounts_(list) {
+  var ss = SpreadsheetApp.getActive();
+  return list.map(function (a) {
+    var n = 0;
+    (a.sheets || []).forEach(function (ref) {
+      var sh = ss.getSheetByName(ref.name);
+      if (sh && sh.getLastRow() > 1) n += sh.getLastRow() - 1;
+    });
+    var copy = {};
+    Object.keys(a).forEach(function (k) { copy[k] = a[k]; });
+    copy.recordCount = n;
+    return copy;
+  });
 }
 
 function findAssignment_(id) {
