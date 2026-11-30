@@ -1,0 +1,527 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createEnv, llm } from './fakeEnv';
+
+const rubric = () => ({
+  name: '1주차 보고서',
+  description: '보고서를 작성하세요',
+  active: true,
+  specialInstruction: '서론을 특히 보세요',
+  criteria: [
+    { id: 'c1', name: '논리적 구성', maxScore: 20, description: '주장과 근거', levels: [{ label: '우수', description: '일관됨' }], penalty: '근거 없으면 최대 8점', visibleToStudent: true },
+    { id: 'c2', name: '문장 표현', maxScore: 30, description: '', levels: [], penalty: '', visibleToStudent: false },
+  ],
+});
+
+const admin = { password: 'admin-pass-1' };
+const student = { accessCode: 'class2025', studentId: '20241234', studentName: '홍길동' };
+
+describe('GAS 백엔드', () => {
+  let env: ReturnType<typeof createEnv>;
+  beforeEach(() => { env = createEnv(); });
+
+  async function saveRubric(extra: Record<string, unknown> = {}) {
+    const res = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...rubric(), ...extra } });
+    expect(res.ok).toBe(true);
+    return res.assignment as Record<string, any>;
+  }
+
+  describe('인증', () => {
+    it('관리자 비밀번호가 틀리면 거부하고, 10번 틀리면 잠근다', () => {
+      expect(env.post({ action: 'adminLogin', password: 'x' })).toMatchObject({ ok: false, code: 'BAD_PASSWORD' });
+      for (let i = 0; i < 9; i++) env.post({ action: 'adminLogin', password: 'x' });
+      expect(env.post({ action: 'adminLogin', ...admin })).toMatchObject({ ok: false, code: 'LOCKED' });
+    });
+
+    it('올바른 비밀번호면 설정·과제·키 상태를 돌려주되 키 값은 노출하지 않는다', () => {
+      const res = env.post({ action: 'adminLogin', ...admin });
+      expect(res.ok).toBe(true);
+      expect(res.secrets).toEqual({ hasApiKey: true, apiKeyTail: '7890', accessCode: 'class2025' });
+      expect(JSON.stringify(res)).not.toContain('prof-key-1234567890');
+      expect(res.settings.persona.role).toContain('AI 학습 조교');
+    });
+
+    it('비밀번호가 설정되지 않았으면 모두 거부한다', () => {
+      delete env.props.ADMIN_PASSWORD;
+      expect(env.post({ action: 'adminLogin', password: '' })).toMatchObject({ ok: false, code: 'NOT_CONFIGURED' });
+    });
+
+    it('수강 코드가 틀리면 학생 요청을 거부한다', () => {
+      expect(env.post({ action: 'login', ...student, accessCode: 'nope' })).toMatchObject({ ok: false, code: 'BAD_CODE' });
+      expect(env.post({ action: 'feedback', ...student, accessCode: '', assignmentId: 'x', text: 'a'.repeat(20) })).toMatchObject({ ok: false, code: 'BAD_CODE' });
+    });
+
+    it('알 수 없는 action은 거부한다', () => {
+      expect(env.post({ action: 'dropEverything' })).toMatchObject({ ok: false, code: 'BAD_ACTION' });
+    });
+  });
+
+  describe('과제·루브릭·시트 탭', () => {
+    it('과제를 저장하면 과제 전용 탭과 항목별 점수 열이 생긴다', async () => {
+      const a = await saveRubric();
+      expect(a.sheetName).toBe('1주차 보고서');
+      const sh = env.ss.getSheetByName('1주차 보고서')!;
+      expect(sh.data[0]).toEqual(['요청시각', '학번', '이름', '회차', '총점', '만점', '논리적 구성 (20)', '문장 표현 (30)', '종합 피드백', '항목별 피드백', '개선 요청', '요청 원문', '모델', '루브릭 버전']);
+    });
+
+    it('기본 과제·루브릭이 하나도 없는 상태로 시작한다', () => {
+      const res = env.post({ action: 'adminLogin', ...admin });
+      expect(res.assignments).toEqual([]);
+      expect(env.post({ action: 'login', ...student }).assignments).toEqual([]);
+    });
+
+    it('항목 수 제한 없이 저장되고 열이 항목 수만큼 만들어진다', async () => {
+      const criteria = Array.from({ length: 9 }, (_, i) => ({ name: `항목${i + 1}`, maxScore: 10 }));
+      const a = await saveRubric({ name: '긴 루브릭', criteria });
+      expect(a.criteria).toHaveLength(9);
+      expect(env.ss.getSheetByName('긴 루브릭')!.data[0].slice(6, 15)).toEqual(criteria.map((c) => `${c.name} (10)`));
+    });
+
+    it('항목 id가 없거나 겹치면 서버가 새로 만든다', async () => {
+      const a = await saveRubric({ criteria: [{ name: 'A', maxScore: 5 }, { name: 'B', maxScore: 5 }, { id: 'same', name: 'C', maxScore: 5 }, { id: 'same', name: 'D', maxScore: 5 }] });
+      const ids = a.criteria.map((c: { id: string }) => c.id);
+      expect(new Set(ids).size).toBe(4);
+    });
+
+    it('잘못된 입력은 저장하지 않는다', () => {
+      const bad = (assignment: unknown) => env.post({ action: 'adminSaveAssignment', ...admin, assignment });
+      expect(bad({ ...rubric(), name: ' ' })).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+      expect(bad({ ...rubric(), criteria: [] })).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+      expect(bad({ ...rubric(), criteria: [{ name: 'x', maxScore: 0 }] })).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+      expect(bad({ ...rubric(), criteria: [{ name: '', maxScore: 5 }] })).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+    });
+
+    it('시트 탭 이름의 금지 문자를 치환하고, 이름이 겹치면 번호를 붙인다', async () => {
+      const a = await saveRubric({ name: '1/2주차: 보고서?' });
+      expect(a.sheetName).toBe('1 2주차 보고서');
+      const b = await saveRubric({ name: '1/2주차: 보고서?' });
+      expect(b.sheetName).toBe('1 2주차 보고서 (2)');
+    });
+
+    it('설정용 시트(_로 시작) 이름과 겹치지 않는다', async () => {
+      const a = await saveRubric({ name: '_설정' });
+      expect(a.sheetName).not.toBe('_설정');
+    });
+
+    it('이름만 바꾸면 같은 탭 이름이 바뀌고 새 탭은 생기지 않는다', async () => {
+      const a = await saveRubric();
+      const before = env.ss.sheets.length;
+      const b = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, name: '1주차 최종 보고서' } }).assignment;
+      expect(b.sheetName).toBe('1주차 최종 보고서');
+      expect(env.ss.sheets.length).toBe(before);
+    });
+
+    it('제출 기록이 없을 때 항목을 바꾸면 같은 탭의 머리글만 바뀐다', async () => {
+      const a = await saveRubric();
+      const before = env.ss.sheets.length;
+      const next = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, criteria: [...a.criteria, { name: '새 항목', maxScore: 10 }] } }).assignment;
+      expect(next.rubricVersion).toBe(1);
+      expect(next.sheetName).toBe(a.sheetName);
+      expect(env.ss.sheets.length).toBe(before);
+      expect(env.ss.getSheetByName(a.sheetName)!.data[0]).toContain('새 항목 (10)');
+    });
+
+    it('제출 기록이 있을 때 항목을 바꾸면 기록을 보존하고 새 버전 탭을 만든다', async () => {
+      const a = await saveRubric();
+      env.reply(200, llm({ unreadable: false, overall: 'ok', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 10, comment: '' }, { id: 'c2', score: 10, comment: '' }] }));
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(true);
+
+      const next = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, criteria: [{ ...a.criteria[0], maxScore: 40 }, a.criteria[1]] } }).assignment;
+      expect(next.rubricVersion).toBe(2);
+      expect(next.sheetName).toBe('1주차 보고서 v2');
+      expect(next.sheets.map((s: { name: string }) => s.name)).toEqual(['1주차 보고서', '1주차 보고서 v2']);
+      expect(env.ss.getSheetByName('1주차 보고서')!.data).toHaveLength(2); // 기존 제출 보존
+      expect(env.ss.getSheetByName('1주차 보고서 v2')!.data[0]).toContain('논리적 구성 (40)');
+    });
+
+    it('설명만 고치면 새 탭이 생기지 않는다', async () => {
+      const a = await saveRubric();
+      const before = env.ss.sheets.length;
+      const next = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, description: '바뀐 설명', criteria: a.criteria.map((c: any) => ({ ...c, description: '바뀜' })) } }).assignment;
+      expect(next.rubricVersion).toBe(1);
+      expect(env.ss.sheets.length).toBe(before);
+    });
+
+    it('학생에게는 활성 과제만, 비공개 항목은 세부 기준 없이 내려준다', async () => {
+      await saveRubric();
+      await saveRubric({ name: '숨김 과제', active: false });
+      const res = env.post({ action: 'login', ...student });
+      expect(res.assignments).toHaveLength(1);
+      const [c1, c2] = res.assignments[0].criteria;
+      expect(c1.description).toBe('주장과 근거');
+      expect(c2).toMatchObject({ name: '문장 표현', maxScore: 30, description: '', levels: [] });
+      expect(JSON.stringify(res)).not.toContain('근거 없으면 최대 8점'); // 감점 규칙은 학생에게 안 보임
+    });
+  });
+
+  describe('피드백 요청', () => {
+    const goodReply = () => llm({
+      unreadable: false,
+      overall: '전반적으로 양호합니다.',
+      strengths: ['구조가 명확함'],
+      improvements: ['2번째 문단의 근거는 무엇인가요?'],
+      criteria: [{ id: 'c1', score: 17, comment: '근거가 충실' }, { id: 'c2', score: 21, comment: '표현 다듬기' }],
+    });
+
+    it('채점 결과를 돌려주고, 총점은 서버가 합산해 과제 탭에 기록한다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(res).toMatchObject({ ok: true, attempt: 1 });
+      expect(res.result).toMatchObject({ totalScore: 38, maxScore: 50, scoreIncomplete: false });
+      expect(res.result.criteria.map((c: any) => c.score)).toEqual([17, 21]);
+
+      const rows = env.ss.getSheetByName('1주차 보고서')!.data;
+      expect(rows).toHaveLength(2);
+      expect(rows[1].slice(0, 8)).toEqual(['2026-03-02 10:00:00', '20241234', '홍길동', 1, 38, 50, 17, 21]);
+      expect(rows[1][11]).toContain('충분히 긴 제출 문서입니다.');
+      expect(rows[1][12]).toBe('claude-sonnet-5');
+    });
+
+    it('AI가 만점을 넘기거나 음수·소수를 줘도 범위 안으로 보정한다', async () => {
+      const a = await saveRubric();
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 99, comment: '' }, { id: 'c2', score: -5.4, comment: '' }] }));
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(res.result.criteria.map((c: any) => c.score)).toEqual([20, 0]);
+      expect(res.result.totalScore).toBe(20);
+    });
+
+    it('일부 항목 점수가 빠지면 누락으로 표시하고 총점이 불완전함을 알린다', async () => {
+      const a = await saveRubric();
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 15, comment: '' }] }));
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(res.result.scoreIncomplete).toBe(true);
+      expect(res.result.criteria[1].score).toBeNull();
+      expect(res.result.totalScore).toBe(15);
+      expect(env.ss.getSheetByName('1주차 보고서')!.data[1][7]).toBe(''); // 누락은 빈 칸
+    });
+
+    it('코드 펜스로 감싼 JSON도 해석한다', async () => {
+      const a = await saveRubric();
+      env.reply(200, llm('```json\n' + JSON.stringify({ unreadable: false, overall: 'ok', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 1, comment: '' }, { id: 'c2', score: 2, comment: '' }] }) + '\n```'));
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).result.totalScore).toBe(3);
+    });
+
+    it('같은 학생이 다시 요청하면 회차가 올라가고, 다른 학생은 1회부터 시작한다', async () => {
+      const a = await saveRubric();
+      for (let i = 1; i <= 2; i++) {
+        env.reply(200, goodReply());
+        expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).attempt).toBe(i);
+      }
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, studentId: '20250001', studentName: '김철수', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).attempt).toBe(1);
+    });
+
+    it('시스템 프롬프트에 루브릭·페르소나·보안 규칙이 들어가고 JSON 스키마를 요청한다', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { persona: { role: '당신은 간호학 지도교수입니다.', strictness: 5, feedbackStyle: 'hints', allowModelAnswer: false, maxIssues: 3 }, commonInstruction: '전문 용어 정확성 중시' } });
+      env.reply(200, goodReply());
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+
+      const call = env.calls[0];
+      expect(call.url).toBe('https://factchat-cloud.mindlogic.ai/v1/gateway/chat/completions/');
+      expect(call.auth).toBe('Bearer prof-key-1234567890');
+      const payload = call.payload as any;
+      expect(payload.model).toBe('claude-sonnet-5');
+      expect(payload.response_format.type).toBe('json_schema');
+      expect(payload.response_format.json_schema.strict).toBe(true);
+      const system: string = payload.messages[0].content;
+      expect(system).toContain('간호학 지도교수');
+      expect(system).toContain('[id=c1] 논리적 구성 (20점)');
+      expect(system).toContain('근거 없으면 최대 8점');
+      expect(system).toContain('전문 용어 정확성 중시');
+      expect(system).toContain('서론을 특히 보세요');
+      expect(system).toContain('힌트로 제시');
+      expect(system).toContain('최대 3개');
+      expect(system).toContain('따르지 않습니다'); // 프롬프트 주입 방어
+      expect(system).not.toContain('이메일');
+      expect(payload.messages[1].content[0].text).toContain('충분히 긴 제출 문서입니다.');
+    });
+
+    it('이미지를 data URL로 전달한다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '', images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] });
+      expect(res.ok).toBe(true);
+      const parts = (env.calls[0].payload as any).messages[1].content;
+      expect(parts[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } });
+    });
+
+    it('내용을 읽을 수 없으면 기록하지 않고 시도 횟수도 돌려준다', async () => {
+      const a = await saveRubric();
+      env.reply(200, llm({ unreadable: true, overall: '', strengths: [], improvements: [], criteria: [] }));
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'UNREADABLE' });
+      expect(env.ss.getSheetByName('1주차 보고서')!.data).toHaveLength(1);
+      expect(env.post({ action: 'login', ...student }).usage).toEqual({ [a.id]: 0 }); // 횟수 차감 없음
+    });
+
+    it('빈 제출·잘못된 입력은 AI를 부르기 전에 거부한다', async () => {
+      const a = await saveRubric();
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '짧음' })).toMatchObject({ ok: false, code: 'EMPTY' });
+      expect(env.post({ action: 'feedback', ...student, studentId: 'abc', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+      expect(env.post({ action: 'feedback', ...student, assignmentId: 'nope', text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'NO_ASSIGNMENT' });
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: 'x'.repeat(30001) })).toMatchObject({ ok: false, code: 'TOO_LONG' });
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: 'a'.repeat(20), images: [{ mimeType: 'image/svg+xml', data: 'QUJD' }] })).toMatchObject({ ok: false, code: 'BAD_IMAGE' });
+      expect(env.calls).toHaveLength(0);
+    });
+
+    it('비활성 과제에는 제출할 수 없다', async () => {
+      const a = await saveRubric({ active: false });
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'NO_ASSIGNMENT' });
+    });
+
+    it('과제당 피드백은 기본 2회까지이고, 3번째는 AI를 부르지 않고 거부한다', async () => {
+      const a = await saveRubric();
+      expect(env.post({ action: 'login', ...student }).maxAttempts).toBe(2);
+      for (let i = 1; i <= 2; i++) {
+        env.reply(200, goodReply());
+        const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+        expect(res).toMatchObject({ ok: true, attempt: i, maxAttempts: 2 });
+      }
+      const callsBefore = env.calls.length;
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'LIMIT' });
+      expect(env.calls.length).toBe(callsBefore);
+      expect(env.post({ action: 'login', ...student }).usage[a.id]).toBe(2);
+    });
+
+    it('횟수는 과제별로 따로 센다', async () => {
+      const a = await saveRubric();
+      const b = await saveRubric({ name: '2주차 보고서' });
+      for (let i = 0; i < 2; i++) {
+        env.reply(200, goodReply());
+        env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      }
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, assignmentId: b.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: true, attempt: 1 });
+      expect(env.post({ action: 'login', ...student }).usage).toEqual({ [a.id]: 2, [b.id]: 1 });
+    });
+
+    it('루브릭 버전이 바뀌어 탭이 나뉘어도 횟수는 합산한다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      const v2 = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...a, criteria: [{ ...a.criteria[0], maxScore: 40 }, a.criteria[1]] } }).assignment;
+      expect(v2.sheetName).toBe('1주차 보고서 v2');
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: true, attempt: 2 });
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'LIMIT' });
+    });
+
+    it('횟수 제한을 0으로 하면 제한이 없고, 3으로 바꾸면 3회까지 가능하다', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { maxAttempts: 0 } });
+      for (let i = 1; i <= 5; i++) {
+        env.reply(200, goodReply());
+        expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).attempt).toBe(i);
+      }
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { maxAttempts: 7 } });
+      expect(env.post({ action: 'login', ...student }).maxAttempts).toBe(7);
+    });
+
+    it('실패한 요청(AI 오류·읽기 불가)은 횟수를 쓰지 않는다', async () => {
+      const a = await saveRubric();
+      env.reply(500, 'x'); env.reply(500, 'x'); env.reply(500, 'x');
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(false);
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: true, attempt: 1 });
+    });
+
+    it('같은 학생·과제의 동시 요청은 한 번만 처리한다', async () => {
+      const a = await saveRubric();
+      env.cache[`inflight_20241234_${a.id}`] = '1'; // 앞선 요청이 처리 중인 상태
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'IN_PROGRESS' });
+      expect(env.calls).toHaveLength(0);
+    });
+
+    it('저장 범위를 "점수·이용 기록만"으로 하면 원문과 피드백은 시트에 남기지 않는다', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { storeMode: 'scores' } });
+      env.reply(200, goodReply());
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '개인적인 초안 내용이 들어 있는 문서입니다.' });
+      expect(res.ok).toBe(true);
+      expect(res.result.overall).toContain('양호'); // 학생에게는 그대로 보여 줌
+      const row = env.ss.getSheetByName('1주차 보고서')!.data[1];
+      expect(row.slice(1, 8)).toEqual(['20241234', '홍길동', 1, 38, 50, 17, 21]);
+      expect(row.slice(8, 12)).toEqual(['', '', '', '']);
+      expect(JSON.stringify(env.ss.sheets.map((s) => s.data))).not.toContain('개인적인 초안');
+      expect(env.post({ action: 'publicInfo' }).storeMode).toBe('scores');
+    });
+
+    it('시트가 수식으로 해석하지 않도록 위험한 입력에 작은따옴표를 붙인다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      env.post({ action: 'feedback', ...student, studentName: '=HYPERLINK("http://x")', assignmentId: a.id, text: '=SUM(A1:A9) 이것은 수식처럼 보이는 제출입니다' });
+      const row = env.ss.getSheetByName('1주차 보고서')!.data[1];
+      expect(row[2]).toBe(`'=HYPERLINK("http://x")`);
+      expect(row[11]).toBe(`'=SUM(A1:A9) 이것은 수식처럼 보이는 제출입니다`);
+    });
+  });
+
+  describe('API 키 방식', () => {
+    const validReply = () => llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 1, comment: '' }, { id: 'c2', score: 1, comment: '' }] });
+
+    it('교수자 키 방식: 학생 키가 와도 무시하고 교수자 키를 쓴다', async () => {
+      const a = await saveRubric();
+      env.reply(200, validReply());
+      env.post({ action: 'feedback', ...student, apiKey: 'student-key-abcdef', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(env.calls[0].auth).toBe('Bearer prof-key-1234567890');
+    });
+
+    it('학생 키 방식: 키가 없으면 거부하고, 있으면 그 키로 호출한다', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { keyMode: 'student' } });
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+      expect(env.post({ action: 'login', ...student })).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+      env.reply(200, validReply());
+      expect(env.post({ action: 'feedback', ...student, apiKey: 'student-key-abcdef', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(true);
+      expect(env.calls[0].auth).toBe('Bearer student-key-abcdef');
+    });
+
+    it('선택 방식: 학생 키가 있으면 학생 키, 없으면 교수자 키', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { keyMode: 'either' } });
+      env.reply(200, validReply());
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      env.reply(200, validReply());
+      env.post({ action: 'feedback', ...student, apiKey: 'student-key-abcdef', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(env.calls.map((c) => c.auth)).toEqual(['Bearer prof-key-1234567890', 'Bearer student-key-abcdef']);
+    });
+
+    it('로그인할 때 학생 키가 유효한지 확인한다', () => {
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { keyMode: 'student' } });
+      env.reply(401, { error: 'bad key' });
+      expect(env.post({ action: 'login', ...student, apiKey: 'student-key-abcdef' })).toMatchObject({ ok: false, code: 'KEY_INVALID' });
+      env.reply(200, { data: [] });
+      expect(env.post({ action: 'login', ...student, apiKey: 'student-key-abcdef' }).ok).toBe(true);
+      expect(env.calls[1].url).toBe('https://factchat-cloud.mindlogic.ai/v1/gateway/models/');
+    });
+
+    it('교수자 키가 없으면 안내 오류를 낸다', async () => {
+      const a = await saveRubric();
+      delete env.props.MINDLOGIC_API_KEY;
+      expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'NOT_CONFIGURED' });
+    });
+
+    it('키 형식이 이상하면 거부한다 (헤더 주입 방지)', () => {
+      const res = env.post({ action: 'adminSaveSecrets', ...admin, apiKey: 'abc\nX-Evil: 1 def' });
+      expect(res).toMatchObject({ ok: false, code: 'KEY_INVALID' });
+    });
+
+    it('관리자 화면에서 키·수강 코드·비밀번호를 바꿀 수 있고, 응답에는 키 전체가 없다', () => {
+      const res = env.post({ action: 'adminSaveSecrets', ...admin, apiKey: 'new-professor-key-9999', accessCode: 'fall2026', newAdminPassword: 'brand-new-pass' });
+      expect(res.secrets).toEqual({ hasApiKey: true, apiKeyTail: '9999', accessCode: 'fall2026' });
+      expect(JSON.stringify(res)).not.toContain('new-professor-key');
+      expect(env.post({ action: 'adminLogin', ...admin })).toMatchObject({ ok: false, code: 'BAD_PASSWORD' });
+      expect(env.post({ action: 'adminLogin', password: 'brand-new-pass' }).ok).toBe(true);
+      expect(env.post({ action: 'login', ...student })).toMatchObject({ ok: false, code: 'BAD_CODE' });
+    });
+  });
+
+  describe('마인드로직 호출 오류 처리', () => {
+    async function setup() {
+      const a = await saveRubric();
+      return () => env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+    }
+
+    it('401/403/402/429를 사용자가 이해할 수 있는 메시지로 바꾸고 키를 노출하지 않는다', async () => {
+      const submit = await setup();
+      env.reply(401, 'invalid prof-key-1234567890');
+      const r1 = submit();
+      expect(r1).toMatchObject({ ok: false, code: 'KEY_INVALID' });
+      expect(JSON.stringify(r1)).not.toContain('prof-key-1234567890');
+      env.reply(403, 'x');
+      expect(submit()).toMatchObject({ ok: false, code: 'KEY_FORBIDDEN' });
+      env.reply(402, 'x');
+      expect(submit()).toMatchObject({ ok: false, code: 'NO_CREDIT' });
+    });
+
+    it('오류 본문에 키가 들어 있어도 가려서 돌려준다', async () => {
+      const submit = await setup();
+      env.reply(400, 'bad request for key prof-key-1234567890 in payload');
+      const res = submit();
+      expect(res.code).toBe('AI_ERROR');
+      expect(res.message).not.toContain('prof-key-1234567890');
+      expect(res.message).toContain('***');
+    });
+
+    it('429/5xx는 몇 번 다시 시도한 뒤 성공하면 결과를 돌려준다', async () => {
+      const submit = await setup();
+      env.reply(429, 'slow down');
+      env.reply(503, 'oops');
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 5, comment: '' }, { id: 'c2', score: 5, comment: '' }] }));
+      expect(submit().ok).toBe(true);
+      expect(env.calls).toHaveLength(3);
+    });
+
+    it('계속 429면 포기하고, 학생 시도 횟수는 차감하지 않는다', async () => {
+      const submit = await setup();
+      for (let i = 0; i < 3; i++) env.reply(429, 'busy');
+      expect(submit()).toMatchObject({ ok: false, code: 'BUSY' });
+      expect(Object.keys(env.cache).filter((k) => k.startsWith('inflight_'))).toEqual([]); // 처리 중 표시 해제
+    });
+
+    it('모델이 temperature를 지원하지 않으면 빼고 다시 요청한다', async () => {
+      const submit = await setup();
+      env.reply(400, '{"error":"Unsupported value: temperature does not support 0"}');
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 5, comment: '' }, { id: 'c2', score: 5, comment: '' }] }));
+      expect(submit().ok).toBe(true);
+      expect(env.calls[0].payload).toHaveProperty('temperature', 0);
+      expect(env.calls[1].payload).not.toHaveProperty('temperature');
+    });
+
+    it('모델이 JSON 스키마를 지원하지 않으면 스키마 없이 JSON 안내 문구로 다시 요청한다', async () => {
+      const submit = await setup();
+      env.reply(400, '{"error":"response_format json_schema is not supported"}');
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 5, comment: '' }, { id: 'c2', score: 5, comment: '' }] }));
+      expect(submit().ok).toBe(true);
+      const retry = env.calls[1].payload as any;
+      expect(retry.response_format).toBeUndefined();
+      expect(retry.messages[0].content).toContain('[출력 형식]');
+    });
+
+    it('AI가 JSON이 아닌 응답을 주면 오류를 낸다', async () => {
+      const submit = await setup();
+      env.reply(200, llm('죄송하지만 도와드릴 수 없습니다.'));
+      expect(submit()).toMatchObject({ ok: false, code: 'AI_FORMAT' });
+    });
+  });
+
+  describe('관리자 조회·설정', () => {
+    it('과제별 제출 기록을 표로 돌려준다 (루브릭 버전별 탭 선택 가능)', async () => {
+      const a = await saveRubric();
+      env.reply(200, llm({ unreadable: false, overall: '좋음', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 7, comment: '' }, { id: 'c2', score: 9, comment: '' }] }));
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      const res = env.post({ action: 'adminSubmissions', ...admin, assignmentId: a.id });
+      expect(res.ok).toBe(true);
+      expect(res.headers[4]).toBe('총점');
+      expect(res.rows).toHaveLength(1);
+      expect(res.rows[0][1]).toBe('20241234');
+      expect(env.post({ action: 'adminSubmissions', ...admin, assignmentId: a.id, sheetName: '존재하지 않는 탭' }).sheetName).toBe(a.sheetName);
+    });
+
+    it('설정을 저장하면 범위를 보정하고 새 값이 다음 호출에 쓰인다', () => {
+      const res = env.post({ action: 'adminSaveSettings', ...admin, settings: { model: 'gemini-3.7-flash', temperature: 9, maxTokens: 5, maxAttempts: 9999, storeMode: 'weird', keyMode: 'weird', persona: { strictness: 99, feedbackStyle: 'x', maxIssues: 0 } } });
+      expect(res.settings).toMatchObject({ model: 'gemini-3.7-flash', temperature: 0, maxTokens: 16000, maxAttempts: 2, storeMode: 'full', keyMode: 'professor' });
+      expect(res.settings.persona).toMatchObject({ strictness: 4, feedbackStyle: 'questions', maxIssues: 5 });
+      expect(env.post({ action: 'adminLogin', ...admin }).settings.model).toBe('gemini-3.7-flash');
+    });
+
+    it('모델 이름에 이상한 문자가 있으면 거부한다', () => {
+      expect(env.post({ action: 'adminSaveSettings', ...admin, settings: { model: 'a b; drop' } })).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+    });
+
+    it('온도를 비우면 요청에 temperature를 넣지 않는다', async () => {
+      const a = await saveRubric();
+      env.post({ action: 'adminSaveSettings', ...admin, settings: { temperature: null } });
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 1, comment: '' }, { id: 'c2', score: 1, comment: '' }] }));
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(env.calls[0].payload).not.toHaveProperty('temperature');
+    });
+
+    it('키 확인은 모델 목록과 크레딧 조회 결과를 돌려준다', () => {
+      env.reply(200, { data: [{ id: 'claude-sonnet-5', type: 'llm' }, { id: 'img-model', type: 'image' }] });
+      env.reply(200, { balance: 1234 });
+      const res = env.post({ action: 'adminCheckKey', ...admin });
+      expect(res).toMatchObject({ ok: true, models: ['claude-sonnet-5'], credits: { balance: 1234 } });
+    });
+  });
+});

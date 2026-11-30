@@ -1,0 +1,58 @@
+import type { Assignment, Criterion, Level } from '../types';
+
+export const DEFAULT_LEVEL_LABELS = ['우수', '양호', '보통', '미흡'];
+
+export function newId(prefix = 'c'): string {
+  return `${prefix}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function emptyLevels(): Level[] {
+  return DEFAULT_LEVEL_LABELS.map((label) => ({ label, description: '' }));
+}
+
+export function newCriterion(): Criterion {
+  return {
+    id: newId(),
+    name: '',
+    maxScore: 10,
+    description: '',
+    levels: emptyLevels(),
+    penalty: '',
+    visibleToStudent: true,
+  };
+}
+
+export function newAssignment(): Assignment {
+  return {
+    id: '',
+    name: '',
+    description: '',
+    active: true,
+    specialInstruction: '',
+    criteria: [newCriterion()],
+    rubricVersion: 1,
+    sheetName: '',
+    sheets: [],
+    updatedAt: '',
+  };
+}
+
+export function totalScore(criteria: Pick<Criterion, 'maxScore'>[]): number {
+  return criteria.reduce((sum, c) => sum + (Number.isFinite(c.maxScore) ? c.maxScore : 0), 0);
+}
+
+/** 저장 전에 화면에서 미리 점검합니다 (서버도 같은 검사를 다시 합니다). */
+export function validateAssignment(a: Assignment): string[] {
+  const errors: string[] = [];
+  if (!a.name.trim()) errors.push('과제 이름을 입력해주세요.');
+  if (a.criteria.length === 0) errors.push('평가 항목을 1개 이상 추가해주세요.');
+  if (a.criteria.length > 30) errors.push('평가 항목은 최대 30개입니다.');
+  a.criteria.forEach((c, i) => {
+    const label = c.name.trim() ? `"${c.name.trim()}"` : `${i + 1}번째 항목`;
+    if (!c.name.trim()) errors.push(`${label}의 이름을 입력해주세요.`);
+    if (!Number.isInteger(c.maxScore) || c.maxScore < 1 || c.maxScore > 1000) {
+      errors.push(`${label}의 배점은 1~1000 사이의 정수여야 합니다.`);
+    }
+  });
+  return errors;
+}
