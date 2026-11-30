@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, FileSpreadsheet, Loader2, Plus, Save, Trash2, Upload } from 'lucide-react';
 import type { Assignment, Criterion } from '../../types';
 import { errorMessage } from '../../lib/api';
-import { emptyLevels, newCriterion, newId, totalScore, validateAssignment } from '../../lib/rubric';
+import { emptyLevels, newCriterion, newId, roundScore, totalScore, validateAssignment } from '../../lib/rubric';
 import { downloadTemplate, parseRubricBuffer } from '../../lib/rubricExcel';
 import { Field, Notice, btnGhost, btnPrimary, inputBase, inputCls } from '../ui';
 import type { AdminCall } from './AdminView';
@@ -12,6 +12,32 @@ interface Props {
   initial: Assignment;
   onCancel: () => void;
   onSaved: (list: Assignment[]) => void;
+}
+
+/** 소수점을 입력할 수 있는 배점 입력칸. 입력 중인 글자("2.")를 그대로 보여 주려고 글자 상태를 따로 둡니다. */
+function ScoreInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const parse = (t: string) => (t.trim() === '' ? NaN : roundScore(Number(t.replace(',', '.'))));
+  const show = (n: number) => (Number.isFinite(n) ? String(n) : '');
+  const [text, setText] = useState(show(value));
+  useEffect(() => {
+    const parsed = parse(text);
+    const same = parsed === value || (Number.isNaN(parsed) && Number.isNaN(value));
+    if (!same) setText(show(value)); // 엑셀 가져오기 등 바깥에서 값이 바뀐 경우만 맞춥니다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <input
+      className={`${inputBase} w-20 text-right`}
+      inputMode="decimal"
+      value={text}
+      onChange={(e) => {
+        const t = e.target.value.replace(/[^0-9.,]/g, '');
+        setText(t);
+        onChange(parse(t));
+      }}
+      aria-label="배점"
+    />
+  );
 }
 
 const sig = (cs: Criterion[]) => JSON.stringify(cs.map((c) => [c.id, c.name, c.maxScore]));
@@ -142,13 +168,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
                 <input className={inputCls} value={c.name} maxLength={60} placeholder="항목 이름 (예: 논리적 구성)" onChange={(e) => setCriterion(i, { name: e.target.value })} />
               </div>
               <div className="flex items-center gap-1.5">
-                <input
-                  className={`${inputBase} w-20 text-right`}
-                  type="number"
-                  min={1}
-                  value={Number.isFinite(c.maxScore) ? c.maxScore : ''}
-                  onChange={(e) => setCriterion(i, { maxScore: e.target.value === '' ? NaN : Math.round(Number(e.target.value)) })}
-                />
+                <ScoreInput value={c.maxScore} onChange={(n) => setCriterion(i, { maxScore: n })} />
                 <span className="text-sm text-gray-500">점</span>
               </div>
               <div className="flex">

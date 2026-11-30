@@ -5,6 +5,7 @@ import { Bot, ChevronDown, FileText, FileUp, Loader2, LogOut, Paperclip, Refresh
 import type { FeedbackResult, HistoryItem, PreparedImage, PublicAssignment, StudentInfo } from '../types';
 import { callGas, errorMessage } from '../lib/api';
 import { ACCEPT, MAX_TEXT_CHARS, prepareFile, type PreparedFile } from '../lib/files';
+import { totalScore } from '../lib/rubric';
 import { Notice, btnPrimary, inputCls } from './ui';
 import ResultCard from './ResultCard';
 
@@ -198,7 +199,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           {selected && (
             <div className="mt-3 rounded-xl border border-gray-100 bg-gray-50/60">
               <button onClick={() => setShowRubric((v) => !v)} className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-gray-600">
-                <span>평가 기준 보기 · 총 {selected.criteria.reduce((s, c) => s + c.maxScore, 0)}점</span>
+                <span>평가 기준 보기 · 총 {totalScore(selected.criteria)}점</span>
                 <ChevronDown className={`w-4 h-4 transition ${showRubric ? 'rotate-180' : ''}`} />
               </button>
               {showRubric && (

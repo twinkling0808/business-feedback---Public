@@ -76,6 +76,20 @@ describe('GAS 백엔드', () => {
       expect(env.ss.getSheetByName('긴 루브릭')!.data[0].slice(6, 15)).toEqual(criteria.map((c) => `${c.name} (10)`));
     });
 
+    it('소수 배점도 저장되고 만점 합계·시트 머리글에 그대로 반영된다', async () => {
+      const a = await saveRubric({ name: '소수 과제', criteria: [{ name: 'A', maxScore: 2.5 }, { name: 'B', maxScore: 0.5 }, { name: 'C', maxScore: 7 }] });
+      expect(a.criteria.map((c: any) => c.maxScore)).toEqual([2.5, 0.5, 7]);
+      expect(env.ss.getSheetByName('소수 과제')!.data[0].slice(6, 9)).toEqual(['A (2.5)', 'B (0.5)', 'C (7)']);
+    });
+
+    it('배점이 0 이하이거나 숫자가 아니면 거부한다 (소수는 둘째 자리까지)', async () => {
+      const bad = (maxScore: unknown) => env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...rubric(), criteria: [{ name: 'x', maxScore }] } });
+      for (const v of [0, -1, 0.004, 'abc', 1001, null]) expect(bad(v)).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+      const ok = bad(0.126);
+      expect(ok.ok).toBe(true);
+      expect(ok.assignment.criteria[0].maxScore).toBe(0.13);
+    });
+
     it('항목 id가 없거나 겹치면 서버가 새로 만든다', async () => {
       const a = await saveRubric({ criteria: [{ name: 'A', maxScore: 5 }, { name: 'B', maxScore: 5 }, { id: 'same', name: 'C', maxScore: 5 }, { id: 'same', name: 'D', maxScore: 5 }] });
       const ids = a.criteria.map((c: { id: string }) => c.id);
@@ -183,6 +197,32 @@ describe('GAS 백엔드', () => {
       const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
       expect(res.result.criteria.map((c: any) => c.score)).toEqual([20, 0]);
       expect(res.result.totalScore).toBe(20);
+    });
+
+    it('소수 점수를 그대로 받고, 합계는 오차 없이 계산해 시트에도 소수로 기록한다', async () => {
+      const a = await saveRubric({ name: '소수 채점', criteria: [{ id: 'c1', name: 'A', maxScore: 2.5 }, { id: 'c2', name: 'B', maxScore: 0.5 }, { id: 'c3', name: 'C', maxScore: 1 }] });
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 1.5, comment: '' }, { id: 'c2', score: 0.1, comment: '' }, { id: 'c3', score: 0.2, comment: '' }] }));
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(res.result.criteria.map((c: any) => c.score)).toEqual([1.5, 0.1, 0.2]);
+      expect(res.result).toMatchObject({ totalScore: 1.8, maxScore: 4 });
+      expect(env.ss.getSheetByName('소수 채점')!.data[1].slice(4, 9)).toEqual([1.8, 4, 1.5, 0.1, 0.2]);
+    });
+
+    it('소수 점수도 배점을 넘으면 배점으로, 점수가 null이면 누락으로 처리한다', async () => {
+      const a = await saveRubric({ name: '경계', criteria: [{ id: 'c1', name: 'A', maxScore: 2.5 }, { id: 'c2', name: 'B', maxScore: 2.5 }] });
+      env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 2.51, comment: '' }, { id: 'c2', score: null, comment: '' }] }));
+      const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      expect(res.result.criteria.map((c: any) => c.score)).toEqual([2.5, null]);
+      expect(res.result.scoreIncomplete).toBe(true);
+    });
+
+    it('JSON 스키마가 소수 점수를 허용하고 프롬프트에 소수 허용이 안내된다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      const payload = env.calls[0].payload as any;
+      expect(payload.response_format.json_schema.schema.properties.criteria.items.properties.score.type).toBe('number');
+      expect(payload.messages[0].content).toContain('소수점(둘째 자리까지)');
     });
 
     it('일부 항목 점수가 빠지면 누락으로 표시하고 총점이 불완전함을 알린다', async () => {

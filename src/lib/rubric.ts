@@ -37,8 +37,13 @@ export function newAssignment(): Assignment {
   };
 }
 
+/** 소수점 둘째 자리까지 반올림 (0.1 + 0.2 같은 부동소수점 오차 방지) */
+export function roundScore(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 export function totalScore(criteria: Pick<Criterion, 'maxScore'>[]): number {
-  return criteria.reduce((sum, c) => sum + (Number.isFinite(c.maxScore) ? c.maxScore : 0), 0);
+  return roundScore(criteria.reduce((sum, c) => sum + (Number.isFinite(c.maxScore) ? c.maxScore : 0), 0));
 }
 
 /** 저장 전에 화면에서 미리 점검합니다 (서버도 같은 검사를 다시 합니다). */
@@ -50,8 +55,8 @@ export function validateAssignment(a: Assignment): string[] {
   a.criteria.forEach((c, i) => {
     const label = c.name.trim() ? `"${c.name.trim()}"` : `${i + 1}번째 항목`;
     if (!c.name.trim()) errors.push(`${label}의 이름을 입력해주세요.`);
-    if (!Number.isInteger(c.maxScore) || c.maxScore < 1 || c.maxScore > 1000) {
-      errors.push(`${label}의 배점은 1~1000 사이의 정수여야 합니다.`);
+    if (!Number.isFinite(c.maxScore) || c.maxScore <= 0 || c.maxScore > 1000) {
+      errors.push(`${label}의 배점은 0보다 크고 1000 이하인 숫자여야 합니다. (소수 가능)`);
     }
   });
   return errors;

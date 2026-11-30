@@ -9,7 +9,7 @@ export default function DemoBanner({ compact }: { compact: boolean }) {
     if (compact) setOpen(false);
   }, [compact]);
   return (
-    <div className="fixed bottom-3 right-3 z-[60] max-w-[300px] text-xs">
+    <div className={`fixed left-1/2 -translate-x-1/2 z-[60] w-max max-w-[min(320px,calc(100vw-24px))] text-xs ${open ? 'top-2' : 'bottom-2'}`}>
       {open ? (
         <div className="rounded-xl bg-amber-50 border border-amber-300 text-amber-900 shadow-lg p-3 leading-relaxed">
           <div className="flex items-start justify-between gap-2">

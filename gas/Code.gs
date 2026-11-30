@@ -81,7 +81,7 @@ var RESPONSE_SCHEMA = {
         required: ['id', 'score', 'comment'],
         properties: {
           id: { type: 'string' },
-          score: { type: 'integer' },
+          score: { type: 'number' },
           comment: { type: 'string' }
         }
       }
@@ -472,7 +472,7 @@ function buildSystemPrompt_(settings, a, includeJsonShape) {
   if (a.specialInstruction) L.push('[이 과제 전용 지시]', a.specialInstruction, '');
   if (p.custom) L.push('[추가 페르소나 지시]', p.custom, '');
   L.push('[채점 규칙 — 반드시 지킵니다]',
-    '- 항목별 점수는 0 이상 그 항목의 배점 이하의 정수입니다. 루브릭에 없는 기준으로 감점하지 않습니다.',
+    '- 항목별 점수는 0 이상 그 항목의 배점 이하의 숫자입니다. 배점이 소수이거나 세분해서 채점해야 하면 소수점(둘째 자리까지)을 쓸 수 있습니다. 루브릭에 없는 기준으로 감점하지 않습니다.',
     '- 같은 문서에는 항상 같은 점수를 줍니다. 수준별 기준이 있으면 그에 맞춰 채점합니다.',
     '- 각 항목의 comment에는 점수의 근거와, 피드백 방식에 맞는 안내를 1~3문장으로 씁니다.',
     '- improvements에는 우선순위가 높은 것부터 최대 ' + p.maxIssues + '개를 씁니다. 각 항목에 오류의 위치와 종류를 포함합니다.',
@@ -577,12 +577,12 @@ function normalizeResult_(parsed, criteria) {
     var m = byId[c.id];
     if (!m && !anyIdMatch && list.length === criteria.length) m = list[i];
     var score = null;
-    if (m) {
-      var n = Math.round(Number(m.score));
-      if (isFinite(n)) score = Math.max(0, Math.min(c.maxScore, n));
+    if (m && m.score !== null && m.score !== undefined && m.score !== '') {
+      var n = Number(m.score);
+      if (isFinite(n)) score = Math.max(0, Math.min(c.maxScore, round2_(n)));
     }
-    if (score === null) out.missing++; else out.total += score;
-    out.max += c.maxScore;
+    if (score === null) out.missing++; else out.total = round2_(out.total + score);
+    out.max = round2_(out.max + c.maxScore);
     out.criteria.push({ id: c.id, name: c.name, maxScore: c.maxScore, score: score, comment: clip_(m && m.comment, 2000) });
   });
   return out;
@@ -646,6 +646,11 @@ function sanitizeSettings_(s) {
   };
 }
 
+/** 소수점 둘째 자리까지 반올림 (0.1 + 0.2 같은 부동소수점 오차 방지) */
+function round2_(n) {
+  return Math.round(n * 100) / 100;
+}
+
 function intIn_(v, min, max, dflt) {
   var n = Math.round(Number(v));
   return isFinite(n) && n >= min && n <= max ? n : dflt;
@@ -693,8 +698,8 @@ function validateAssignment_(a) {
   var cleaned = criteria.map(function (c, i) {
     var cname = clip_(c.name, 60).trim();
     if (!cname) fail_('BAD_INPUT', (i + 1) + '번째 평가 항목의 이름을 입력해주세요.');
-    var max = Math.round(Number(c.maxScore));
-    if (!isFinite(max) || max < 1 || max > 1000) fail_('BAD_INPUT', '"' + cname + '" 항목의 배점은 1~1000 사이 정수여야 합니다.');
+    var max = round2_(Number(c.maxScore));
+    if (!isFinite(max) || max <= 0 || max > 1000) fail_('BAD_INPUT', '"' + cname + '" 항목의 배점은 0보다 크고 1000 이하인 숫자여야 합니다. (소수점 둘째 자리까지)');
     var id = clip_(c.id, 20).replace(/[^A-Za-z0-9_\-]/g, '');
     if (!id || seen[id]) id = 'c' + Utilities.getUuid().slice(0, 6);
     seen[id] = true;

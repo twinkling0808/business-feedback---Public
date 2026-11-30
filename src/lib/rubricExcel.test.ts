@@ -54,16 +54,31 @@ describe('루브릭 엑셀', () => {
       info.getCell('B1').value = '테스트';
       rub.getRow(3).getCell(1).value = '정상';
       rub.getRow(3).getCell(2).value = 10;
-      rub.getRow(4).getCell(1).value = '소수 배점';
-      rub.getRow(4).getCell(2).value = 2.5;
+      rub.getRow(4).getCell(1).value = '영점 배점';
+      rub.getRow(4).getCell(2).value = 0;
       rub.getRow(5).getCell(2).value = 10;
       rub.getRow(6).getCell(1).value = '배점 없음';
     });
     const parsed = await parseRubricBuffer(buf);
     expect(parsed.errors).toHaveLength(3);
-    expect(parsed.errors[0]).toContain('4행 "소수 배점"');
+    expect(parsed.errors[0]).toContain('4행 "영점 배점"');
+    expect(parsed.errors[0]).toContain('0보다 크고');
     expect(parsed.errors[1]).toContain('5행');
     expect(parsed.errors[2]).toContain('6행 "배점 없음"');
+  });
+
+  it('소수 배점(2.5, 0.5, 쉼표로 쓴 "1,5")을 그대로 읽는다', async () => {
+    const buf = await filled((info, rub) => {
+      info.getCell('B1').value = '소수 배점 과제';
+      [['A', 2.5], ['B', 0.5], ['C', '1,5'], ['D', 10]].forEach(([n, v], i) => {
+        rub.getRow(3 + i).getCell(1).value = n as string;
+        rub.getRow(3 + i).getCell(2).value = v as string | number;
+      });
+    });
+    const parsed = await parseRubricBuffer(buf);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.criteria.map((c) => c.maxScore)).toEqual([2.5, 0.5, 1.5, 10]);
+    expect(totalScore(parsed.criteria)).toBe(14.5);
   });
 
   it('엑셀이 아닌 파일은 친절한 오류를 낸다', async () => {
@@ -79,9 +94,20 @@ describe('루브릭 검증', () => {
     a.name = '과제';
     a.criteria[0].name = '항목';
     a.criteria[0].maxScore = 0;
-    expect(validateAssignment(a)[0]).toContain('배점은 1~1000');
+    expect(validateAssignment(a)[0]).toContain('배점은 0보다 크고');
+    a.criteria[0].maxScore = 2.5;
+    expect(validateAssignment(a)).toEqual([]);
+    a.criteria[0].maxScore = -1;
+    expect(validateAssignment(a)).toHaveLength(1);
     a.criteria[0].maxScore = 10;
     expect(validateAssignment(a)).toEqual([]);
+  });
+});
+
+describe('점수 합계', () => {
+  it('소수 배점을 더할 때 부동소수점 오차가 생기지 않는다', () => {
+    expect(totalScore([{ maxScore: 0.1 }, { maxScore: 0.2 }])).toBe(0.3);
+    expect(totalScore([{ maxScore: 2.5 }, { maxScore: 7.5 }, { maxScore: 0.05 }])).toBe(10.05);
   });
 });
 
