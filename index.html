@@ -4,10 +4,40 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
+    <!-- 휴대폰의 자동 어두운 화면 변환과 숫자(학번)의 전화번호 자동 링크를 막습니다. -->
+    <meta name="color-scheme" content="light" />
+    <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
+    <meta name="theme-color" content="#1a3a6b" />
     <title>AI 과제 피드백</title>
   </head>
   <body>
     <div id="root"></div>
+
+    <!-- 화면이 뜨기 전(또는 구형 브라우저에서 뜨지 못할 때)에 보이는 안내. 앱이 뜨면 지워집니다. -->
+    <div id="boot" style="font-family:system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;padding:32px 20px;text-align:center;color:#334155;line-height:1.6">
+      <p style="font-size:16px;margin:0">불러오는 중입니다…</p>
+      <noscript><p style="color:#b91c1c;font-weight:bold">JavaScript가 꺼져 있어 사용할 수 없습니다. 브라우저 설정에서 JavaScript를 켜 주세요.</p></noscript>
+    </div>
+    <script nomodule>
+      document.getElementById('boot').innerHTML =
+        '<p style="color:#b91c1c;font-weight:bold;font-size:16px">이 브라우저는 너무 오래되어 사용할 수 없습니다.</p>' +
+        '<p>iPhone·iPad는 설정 → 일반 → 소프트웨어 업데이트에서 업데이트하고, 안드로이드는 Chrome 앱을 최신으로 업데이트해 주세요.</p>';
+    </script>
+    <script>
+      // 10초가 지나도 화면이 뜨지 않으면 원인과 해결 방법을 알려 줍니다.
+      window.__bootTimer = setTimeout(function () {
+        var b = document.getElementById('boot');
+        if (!b) return;
+        b.innerHTML =
+          '<p style="color:#b91c1c;font-weight:bold;font-size:16px">화면을 불러오지 못했습니다.</p>' +
+          '<ul style="text-align:left;display:inline-block;margin:8px 0 0;padding-left:20px">' +
+          '<li>카카오톡·인스타그램 같은 앱 안에서 열었다면, 오른쪽 위/아래 ⋯ 메뉴에서 <b>Safari(또는 Chrome)로 열기</b>를 눌러 주세요.</li>' +
+          '<li>인터넷 연결(와이파이·데이터)을 확인한 뒤 새로고침해 주세요.</li>' +
+          '<li>iPhone·iPad는 iOS 16.4 이상, 안드로이드는 최신 Chrome이 필요합니다.</li>' +
+          '</ul>';
+      }, 10000);
+    </script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

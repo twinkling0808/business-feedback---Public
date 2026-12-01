@@ -5,7 +5,15 @@
   --font-sans: "Noto Sans KR", ui-sans-serif, system-ui, sans-serif;
 }
 
+html {
+  color-scheme: light; /* 기기의 자동 어두운 화면 변환(강제 다크모드)을 막음 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: rgba(26, 58, 107, 0.15);
+}
+
 body {
+  overflow-wrap: break-word; /* 긴 주소·영문이 화면 밖으로 밀려나지 않게 */
   font-family: var(--font-sans);
   background-color: #eef2f8;
   color: #1a1a1a;
@@ -23,4 +31,46 @@ a:focus-visible,
 [role='button']:focus-visible {
   outline: 3px solid #2563eb;
   outline-offset: 2px;
+}
+
+/* 두 번 탭하면 확대되는 지연을 없앱니다 */
+button,
+a,
+select,
+input,
+textarea,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+/* 손가락(터치) 기기: 누르기 쉬운 크기, 그리고 입력칸을 눌러도 화면이 확대되지 않도록 16px */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  button,
+  select,
+  input:not([type='checkbox']):not([type='radio']):not([type='file']) {
+    min-height: 44px;
+  }
+
+  button {
+    min-width: 44px;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

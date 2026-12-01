@@ -11,8 +11,8 @@ export default function ResultCard({ result, attempt, maxAttempts }: { result: F
 
       <div className={`overflow-hidden rounded-xl border-2 ${tone.box}`}>
         <div className="px-4 py-2 border-b border-black/5 text-xs font-bold text-gray-600 flex justify-between">
-          <span>📊 {result.assignmentName} — 항목별 점수</span>
-          {attempt ? <span className="font-medium text-gray-400">{maxAttempts && maxAttempts > 0 ? `피드백 ${attempt}/${maxAttempts}회` : `${attempt}번째 피드백`}</span> : null}
+          <span className="min-w-0">📊 {result.assignmentName} — 항목별 점수</span>
+          {attempt ? <span className="font-medium text-gray-400 whitespace-nowrap shrink-0 pl-2">{maxAttempts && maxAttempts > 0 ? `피드백 ${attempt}/${maxAttempts}회` : `${attempt}번째 피드백`}</span> : null}
         </div>
         <div className="p-4 space-y-4">
           {result.criteria.map((c) => {

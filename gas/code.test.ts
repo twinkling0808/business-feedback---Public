@@ -613,6 +613,78 @@ describe('GAS 백엔드', () => {
     });
   });
 
+  describe('끊긴 응답 복구 (lastResult)', () => {
+    const goodReply = () => llm({ unreadable: false, overall: '양호', strengths: ['좋음'], improvements: ['개선'], criteria: [{ id: 'c1', score: 15, comment: 'a' }, { id: 'c2', score: 20, comment: 'b' }] });
+    const RID = 'req-12345678';
+    const send = (assignmentId: string, extra: Record<string, unknown> = {}) =>
+      env.post({ action: 'feedback', ...student, assignmentId, text: '충분히 긴 제출 문서입니다.', requestId: RID, ...extra });
+    const recover = (assignmentId: string, extra: Record<string, unknown> = {}) =>
+      env.post({ action: 'lastResult', ...student, assignmentId, requestId: RID, ...extra });
+
+    it('응답을 못 받았어도 같은 요청 번호로 방금 채점된 결과를 되찾는다 (횟수는 1회만 사용)', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      const first = send(a.id);
+      expect(first.ok).toBe(true);
+      const got = recover(a.id);
+      expect(got).toMatchObject({ ok: true, found: true, attempt: 1, maxAttempts: 2 });
+      expect(got.result).toMatchObject({ totalScore: 35, maxScore: 50, overall: '양호' });
+      expect(got.result.criteria).toHaveLength(2);
+      expect(env.post({ action: 'login', ...student }).usage[a.id]).toBe(1);
+    });
+
+    it('다른 요청 번호·다른 학생·다른 과제의 결과는 돌려주지 않는다', async () => {
+      const a = await saveRubric();
+      const b = await saveRubric({ name: '2주차 보고서' });
+      env.reply(200, goodReply());
+      send(a.id);
+      expect(recover(a.id, { requestId: 'other-req-999' })).toMatchObject({ ok: true, found: false });
+      expect(recover(a.id, { studentId: '20259999', studentName: '남의학생' })).toMatchObject({ ok: true, found: false });
+      expect(recover(b.id)).toMatchObject({ ok: true, found: false });
+      expect(recover(a.id, { requestId: '' })).toMatchObject({ ok: true, found: false });
+      expect(recover(a.id, { requestId: 'bad id!' })).toMatchObject({ ok: true, found: false });
+    });
+
+    it('수강 코드가 틀리면 조회할 수 없다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      send(a.id);
+      expect(recover(a.id, { accessCode: 'wrong' })).toMatchObject({ ok: false, code: 'BAD_CODE' });
+    });
+
+    it('채점에 실패한 요청은 기억하지 않는다', async () => {
+      const a = await saveRubric();
+      env.reply(402, 'x');
+      expect(send(a.id).ok).toBe(false);
+      expect(recover(a.id)).toMatchObject({ ok: true, found: false });
+    });
+
+    it('요청 번호가 없는 요청도 평소처럼 처리되고 기억만 하지 않는다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      expect(send(a.id, { requestId: undefined }).ok).toBe(true);
+      expect(recover(a.id)).toMatchObject({ ok: true, found: false });
+    });
+
+    it('기억은 만료된다 (캐시가 비면 못 찾음)', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      send(a.id);
+      for (const k of Object.keys(env.cache)) if (k.startsWith('last_')) delete env.cache[k];
+      expect(recover(a.id)).toMatchObject({ ok: true, found: false });
+    });
+
+    it('가장 최근 요청만 기억한다 (같은 학생·과제의 다음 요청이 덮어씀)', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      send(a.id, { requestId: 'first-req-111' });
+      env.reply(200, goodReply());
+      send(a.id, { requestId: 'second-req-22' });
+      expect(recover(a.id, { requestId: 'second-req-22' })).toMatchObject({ found: true, attempt: 2 });
+      expect(recover(a.id, { requestId: 'first-req-111' })).toMatchObject({ found: false });
+    });
+  });
+
   describe('교수자 일괄 채점 (adminGrade)', () => {
     const goodReply = () => llm({ unreadable: false, overall: '양호', strengths: ['좋음'], improvements: ['개선'], criteria: [{ id: 'c1', score: 15, comment: 'a' }, { id: 'c2', score: 20, comment: 'b' }] });
     const grade = (assignmentId: string, extra: Record<string, unknown> = {}) =>

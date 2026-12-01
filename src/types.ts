@@ -123,6 +123,8 @@ export interface HistoryItem {
   result?: FeedbackResult;
   attempt?: number;
   timestamp: string;
+  /** 연결이 끊긴 오류일 때: 서버에 저장된 결과를 다시 불러오기 위한 정보 */
+  recoverFor?: { assignmentId: string; requestId: string };
 }
 
 export interface SubmissionTable {

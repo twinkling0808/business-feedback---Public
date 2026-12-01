@@ -6,6 +6,7 @@ import StudentEntry from './components/StudentEntry';
 import FeedbackBoard from './components/FeedbackBoard';
 import AdminView from './components/admin/AdminView';
 import DemoBanner from './demo/DemoBanner';
+import BrowserNotice from './components/BrowserNotice';
 
 type View = 'entry' | 'main' | 'admin';
 
@@ -42,6 +43,12 @@ export default function App() {
   const [usage, setUsage] = useState<Record<string, number>>({});
   const [maxAttempts, setMaxAttempts] = useState(2);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+
+  // 화면이 뜨면 index.html 의 "불러오는 중" 안내를 지웁니다.
+  useEffect(() => {
+    document.getElementById('boot')?.remove();
+    clearTimeout((window as unknown as { __bootTimer?: number }).__bootTimer);
+  }, []);
 
   const refreshAssignments = useCallback(async (s: Session) => {
     const data = await callGas<Pick<LoginData, 'assignments' | 'usage' | 'maxAttempts'>>({
@@ -88,6 +95,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#eef2f8] flex flex-col font-sans">
       {import.meta.env.VITE_DEMO ? <DemoBanner compact={view !== 'entry'} /> : null}
+      <BrowserNotice />
       <AnimatePresence mode="wait">
         {view === 'entry' && (
           <motion.div key="entry" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="flex-1 flex items-center justify-center p-4">

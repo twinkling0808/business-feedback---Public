@@ -131,6 +131,7 @@ var HANDLERS = {
   login: handleLogin_,
   assignments: handleAssignments_,
   feedback: handleFeedback_,
+  lastResult: handleLastResult_,
   adminLogin: handleAdminLogin_,
   adminSubmissions: handleAdminSubmissions_,
   adminSaveSettings: handleAdminSaveSettings_,
@@ -211,12 +212,54 @@ function handleFeedback_(req) {
   } finally {
     endInflight_(studentId, a.id);
   }
+  var out = publicResult_(a, result, feedbackText);
+  rememberResult_(studentId, a.id, req.requestId, attempt, out);
   return {
     ok: true,
     attempt: attempt,
     maxAttempts: settings.maxAttempts,
-    result: publicResult_(a, result, feedbackText)
+    result: out
   };
+}
+
+/**
+ * 모바일에서는 앱을 바꾸거나 화면이 꺼지면 응답만 사라지는 일이 잦습니다.
+ * 채점을 끝낸 결과를 30분 동안 서버에 잠시 기억해 두었다가, 학생 화면이 요청 번호(requestId)로 되찾아 갈 수 있게 합니다.
+ * (시트에 이미 기록된 것과 같은 내용이며, 기억은 30분 뒤 사라집니다.)
+ */
+function rememberResult_(studentId, assignmentId, requestId, attempt, result) {
+  var rid = cleanRequestId_(requestId);
+  if (!rid) return;
+  try {
+    var copy = {};
+    Object.keys(result).forEach(function (k) { copy[k] = result[k]; });
+    copy.feedbackText = ''; // 화면에서 쓰지 않는 중복 본문은 빼서 용량을 줄임
+    CacheService.getScriptCache().put(
+      'last_' + studentId + '_' + assignmentId,
+      JSON.stringify({ requestId: rid, attempt: attempt, result: copy }),
+      1800
+    );
+  } catch (e) {
+    console.error('rememberResult_ failed: ' + e); // 기억하지 못해도 채점·시트 기록에는 영향 없음
+  }
+}
+
+function cleanRequestId_(v) {
+  var s = String(v || '');
+  return /^[A-Za-z0-9_-]{8,64}$/.test(s) ? s : '';
+}
+
+function handleLastResult_(req) {
+  requireStudent_(req);
+  checkStudentIdentity_(req);
+  var rid = cleanRequestId_(req.requestId);
+  if (!rid) return { ok: true, found: false };
+  var raw = CacheService.getScriptCache().get('last_' + String(req.studentId) + '_' + String(req.assignmentId || ''));
+  if (!raw) return { ok: true, found: false };
+  var saved;
+  try { saved = JSON.parse(raw); } catch (e) { return { ok: true, found: false }; }
+  if (!saved || saved.requestId !== rid) return { ok: true, found: false };
+  return { ok: true, found: true, attempt: saved.attempt, maxAttempts: getSettings_().maxAttempts, result: saved.result };
 }
 
 /** 모델을 호출해 루브릭 기준의 채점 결과를 만듭니다. (학생 요청과 교수자 일괄 채점이 함께 씁니다) */
