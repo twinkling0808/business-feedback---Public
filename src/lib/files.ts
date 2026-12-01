@@ -1,11 +1,15 @@
+import './polyfills';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { PreparedImage } from '../types';
 
-/** PDF 라이브러리는 용량이 커서 PDF를 올릴 때만 불러옵니다. */
+/**
+ * PDF 라이브러리는 용량이 커서 PDF를 올릴 때만 불러옵니다.
+ * 구형 아이폰·아이패드(iOS 16 이하)에서도 동작하도록 레거시 빌드를 씁니다.
+ */
 async function loadPdfjs() {
   const [pdfjs, worker] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
   ]);
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   return pdfjs;
@@ -32,17 +36,53 @@ export const ACCEPT = {
   'image/webp': ['.webp'],
 };
 
+/** 교수자 일괄 채점에서만 받는 형식: 학생 화면의 ACCEPT 에 텍스트 파일을 더한 것 */
+export const BATCH_ACCEPT = {
+  ...ACCEPT,
+  'text/plain': ['.txt'],
+};
+
+/** 텍스트 파일을 읽습니다. 윈도우 메모장의 옛 한글 인코딩(CP949/EUC-KR)도 자동으로 처리합니다. */
+export async function readTextFile(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder('euc-kr').decode(buf);
+  }
+}
+
+type Kind = 'pdf' | 'image' | 'text' | 'heic' | null;
+
+/**
+ * 파일 종류를 판별합니다. 일부 기기·앱(카카오톡, 삼성 내 파일 등)은 file.type 을 비워 두므로
+ * 확장자도 함께 봅니다.
+ */
+export function kindOf(file: { name: string; type: string }): Kind {
+  const ext = (file.name.split('.').pop() ?? '').toLowerCase();
+  if (file.type === 'application/pdf' || ext === 'pdf') return 'pdf';
+  if (/^image\/(png|jpeg|webp)$/.test(file.type) || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return 'image';
+  if (/^image\/hei[cf]$/.test(file.type) || ext === 'heic' || ext === 'heif') return 'heic';
+  if (file.type === 'text/plain' || ext === 'txt') return 'text';
+  return null;
+}
+
 export async function prepareFile(file: File): Promise<PreparedFile> {
   if (file.size > MAX_FILE_BYTES) {
     throw new Error('파일이 너무 큽니다. 15MB 이하의 파일을 올려주세요.');
   }
-  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-    return preparePdf(file);
+  const kind = kindOf(file);
+  if (kind === 'pdf') return preparePdf(file);
+  if (kind === 'image') return { text: '', images: [await imageFileToJpeg(file)], note: '이미지를 AI가 직접 읽습니다.' };
+  if (kind === 'heic') {
+    throw new Error('아이폰 사진 형식(HEIC)은 읽을 수 없습니다. 사진을 JPG로 저장하거나(설정 → 카메라 → 포맷 → 호환성 우선), 화면을 캡처한 이미지를 올려주세요.');
   }
-  if (/^image\/(png|jpeg|webp)$/.test(file.type)) {
-    return { text: '', images: [await imageFileToJpeg(file)], note: '이미지를 AI가 직접 읽습니다.' };
+  if (kind === 'text') {
+    const text = (await readTextFile(file)).replace(/^\uFEFF/, '').trim();
+    if (text.length < 10) throw new Error('텍스트 파일의 내용이 너무 짧거나 비어 있습니다.');
+    return { text: text.slice(0, MAX_TEXT_CHARS), images: [], note: `텍스트 ${text.length.toLocaleString()}자를 읽었습니다.` };
   }
-  throw new Error('PDF, PNG, JPG, WEBP 파일만 올릴 수 있습니다. 한글(HWP)·PPT 파일은 PDF로 저장해서 올려주세요.');
+  throw new Error('PDF, PNG, JPG, WEBP, TXT 파일만 올릴 수 있습니다. 한글(HWP)·워드·PPT 파일은 PDF로 저장해서 올려주세요.');
 }
 
 async function preparePdf(file: File): Promise<PreparedFile> {
@@ -50,15 +90,22 @@ async function preparePdf(file: File): Promise<PreparedFile> {
   let pdf: PDFDocumentProxy;
   try {
     pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-  } catch {
-    throw new Error('PDF를 열 수 없습니다. 암호가 걸렸거나 손상된 파일일 수 있습니다. 암호를 해제하거나 텍스트를 직접 붙여넣어 주세요.');
+  } catch (e) {
+    const name = (e as { name?: string } | null)?.name;
+    if (name === 'PasswordException') throw new Error('암호가 걸린 PDF입니다. 암호를 해제한 뒤 다시 올리거나 텍스트를 직접 붙여넣어 주세요.');
+    if (name === 'InvalidPDFException' || name === 'FormatError') throw new Error('손상되었거나 PDF가 아닌 파일입니다. 파일을 다시 저장해서 올리거나 텍스트를 직접 붙여넣어 주세요.');
+    throw new Error(PDF_UNAVAILABLE);
   }
 
   let text = '';
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const content = await page.getTextContent();
-    text += content.items.map((it) => ('str' in it ? it.str : '')).join(' ') + '\n';
+  try {
+    for (let i = 1; i <= pdf.numPages && text.length <= MAX_TEXT_CHARS; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      text += content.items.map((it) => ('str' in it ? it.str : '')).join(' ') + '\n';
+    }
+  } catch {
+    throw new Error(PDF_UNAVAILABLE);
   }
   text = text.replace(/[ \t]+/g, ' ').trim();
 
@@ -69,34 +116,81 @@ async function preparePdf(file: File): Promise<PreparedFile> {
   // 스캔본 PDF: 앞쪽 몇 쪽을 이미지로 변환해서 보냅니다.
   const images: PreparedImage[] = [];
   const pages = Math.min(pdf.numPages, MAX_PDF_IMAGE_PAGES);
-  for (let i = 1; i <= pages; i++) {
-    const page = await pdf.getPage(i);
-    const base = page.getViewport({ scale: 1 });
-    const scale = Math.min(2, MAX_IMAGE_SIDE / Math.max(base.width, base.height));
-    const viewport = page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('이 브라우저에서는 PDF를 이미지로 변환할 수 없습니다.');
-    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-    images.push({ mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.85).split(',')[1] });
+  try {
+    for (let i = 1; i <= pages; i++) {
+      const page = await pdf.getPage(i);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(2, MAX_IMAGE_SIDE / Math.max(base.width, base.height));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('canvas');
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      images.push({ mimeType: 'image/jpeg', data: canvasToJpegBase64(canvas) });
+    }
+  } catch {
+    throw new Error(PDF_UNAVAILABLE);
   }
   const more = pdf.numPages > pages ? ` (앞 ${pages}쪽만 사용, 전체 ${pdf.numPages}쪽)` : '';
   return { text: '', images, note: `스캔본 PDF로 보여 이미지로 변환해 보냅니다${more}.` };
 }
 
-async function imageFileToJpeg(file: File): Promise<PreparedImage> {
-  const bitmap = await createImageBitmap(file);
-  const ratio = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
+const PDF_UNAVAILABLE =
+  '이 기기·브라우저에서는 PDF를 읽지 못했습니다. 화면을 캡처한 이미지(JPG·PNG)로 올리거나 텍스트를 직접 붙여넣어 주세요. (최신 Chrome·Safari에서는 대부분 읽힙니다)';
+const IMAGE_UNREADABLE =
+  '이미지를 읽을 수 없습니다. 손상되었거나 지원하지 않는 형식일 수 있습니다. JPG나 PNG로 저장해서 다시 올려주세요.';
+
+/** 캔버스를 JPEG(base64)로 바꿉니다. 메모리가 부족하면 일부 브라우저가 빈 값을 돌려주므로 확인합니다. */
+function canvasToJpegBase64(canvas: HTMLCanvasElement): string {
+  const url = canvas.toDataURL('image/jpeg', 0.85);
+  const data = url.split(',')[1] ?? '';
+  if (data.length < 100) throw new Error('canvas-empty');
+  return data;
+}
+
+function renderJpeg(source: CanvasImageSource, width: number, height: number): PreparedImage {
+  if (!width || !height) throw new Error(IMAGE_UNREADABLE);
+  const ratio = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-  canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+  canvas.width = Math.max(1, Math.round(width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('이 브라우저에서는 이미지를 처리할 수 없습니다.');
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return { mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.85).split(',')[1] };
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return { mimeType: 'image/jpeg', data: canvasToJpegBase64(canvas) };
+}
+
+/**
+ * 이미지를 줄여서 JPEG 로 바꿉니다.
+ * <img> 로 먼저 읽는 이유: 휴대폰 사진의 회전 정보(EXIF)를 브라우저가 알아서 반영해, 옆으로 누운 사진이 되는 것을 막습니다.
+ * 실패하면 createImageBitmap 으로 한 번 더 시도합니다.
+ */
+async function imageFileToJpeg(file: File): Promise<PreparedImage> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return renderJpeg(img, img.naturalWidth, img.naturalHeight);
+  } catch {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file);
+        try {
+          return renderJpeg(bitmap, bitmap.width, bitmap.height);
+        } finally {
+          bitmap.close?.();
+        }
+      } catch {
+        /* 아래의 안내 문구로 */
+      }
+    }
+    throw new Error(IMAGE_UNREADABLE);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

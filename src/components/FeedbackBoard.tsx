@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useDropzone } from 'react-dropzone';
-import { Bot, ChevronDown, FileText, FileUp, Loader2, LogOut, Paperclip, RefreshCw, Send, X } from 'lucide-react';
+import { Bot, ChevronDown, FileText, FileUp, Loader2, LogOut, Paperclip, RefreshCw, RotateCcw, Send, X } from 'lucide-react';
 import type { FeedbackResult, HistoryItem, PreparedImage, PublicAssignment, StudentInfo } from '../types';
-import { callGas, errorMessage } from '../lib/api';
+import { ApiError, callGas, errorMessage } from '../lib/api';
+import { sendWithRecovery } from '../lib/recover';
 import { ACCEPT, MAX_TEXT_CHARS, prepareFile, type PreparedFile } from '../lib/files';
 import { totalScore } from '../lib/rubric';
-import { Notice, btnAccentSm, btnIcon, btnIconDangerSm, btnIconSm, btnPrimary, inputCls } from './ui';
+import { Notice, btnAccentSm, btnGhostSm, btnIcon, btnIconDangerSm, btnIconSm, btnPrimary, inputCls } from './ui';
 import ResultCard from './ResultCard';
 
 interface Props {
@@ -35,6 +36,8 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
   const [fileLoading, setFileLoading] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [showRubric, setShowRubric] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [recovering, setRecovering] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef(history);
   historyRef.current = history;
@@ -49,7 +52,14 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
   }, [assignmentId, selected]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+    const el = scrollRef.current;
+    if (!el || (history.length === 0 && !isLoading)) return;
+    if (window.matchMedia('(min-width: 1024px)').matches) {
+      el.scrollTo({ top: el.scrollHeight }); // 넓은 화면: 결과 칸 안에서 맨 아래로
+    } else {
+      // 좁은 화면(폰·세로 태블릿): 화면 전체가 스크롤되므로, 새로 생긴 결과가 보이게 내려갑니다.
+      (el.lastElementChild as HTMLElement | null)?.scrollIntoView({ behavior: 'smooth', block: isLoading ? 'end' : 'start' });
+    }
   }, [history, isLoading]);
 
   const attach = useCallback(async (f: File) => {
@@ -67,10 +77,16 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
 
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     onDrop: (accepted) => accepted[0] && attach(accepted[0]),
-    onDropRejected: () => setFileError('PDF, PNG, JPG, WEBP 파일만 올릴 수 있습니다. 한글·PPT 파일은 PDF로 저장해서 올려주세요.'),
+    onDropRejected: (rejected) =>
+      setFileError(
+        rejected.some((r) => /\.hei[cf]$/i.test(r.file.name))
+          ? '아이폰 사진 형식(HEIC)은 올릴 수 없습니다. 사진을 JPG로 저장하거나(설정 → 카메라 → 포맷 → 호환성 우선), 화면을 캡처한 이미지를 올려주세요.'
+          : 'PDF, PNG, JPG, WEBP 파일만 올릴 수 있습니다. 한글·워드·PPT 파일은 PDF로 저장해서 올려주세요.',
+      ),
     noClick: true,
     multiple: false,
     accept: ACCEPT,
+    useFsAccessApi: false, // 브라우저 기본 파일 선택창 사용 (아이폰·안드로이드·PC에서 동일하게 동작)
   });
 
   const handlePaste = (e: React.ClipboardEvent) => {
@@ -105,31 +121,70 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
     };
     push([userItem]);
     setIsLoading(true);
+    setStatusMsg('');
+    // 요청마다 고유 번호를 붙여, 응답이 끊겨도 서버에 저장된 결과를 되찾을 수 있게 합니다.
+    const requestId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    const base = { accessCode: student.accessCode, studentId: student.studentId, studentName: student.studentName, assignmentId: selected.id };
     try {
-      const res = await callGas<FeedbackResponse>({
-        action: 'feedback',
-        accessCode: student.accessCode,
-        studentId: student.studentId,
-        studentName: student.studentName,
-        apiKey: student.apiKey,
-        assignmentId: selected.id,
-        text,
-        images,
+      const res = await sendWithRecovery<FeedbackResponse>({
+        send: () => callGas<FeedbackResponse>({ action: 'feedback', ...base, apiKey: student.apiKey, text, images, requestId }),
+        recover: () => fetchSaved(base, requestId),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        onStatus: setStatusMsg,
       });
       push([{ id: `${Date.now()}-ai`, type: 'ai', timestamp: new Date().toISOString(), text: '', result: res.result, attempt: res.attempt }]);
       onAttempt(selected.id, res.attempt);
       setFile(null);
     } catch (e) {
-      push([{ id: `${Date.now()}-err`, type: 'error', timestamp: new Date().toISOString(), text: errorMessage(e) }]);
+      const lost = e instanceof ApiError && ['NETWORK', 'BAD_RESPONSE', 'IN_PROGRESS'].includes(e.code);
+      push([{
+        id: `${Date.now()}-err`,
+        type: 'error',
+        timestamp: new Date().toISOString(),
+        text: lost
+          ? `${errorMessage(e)}\n\n채점은 끝났는데 결과만 못 받았을 수 있습니다. 같은 문서를 다시 요청하기 전에, 잠시 뒤 아래 [저장된 결과 불러오기]를 먼저 눌러 확인해 보세요.`
+          : errorMessage(e),
+        recoverFor: lost ? { assignmentId: selected.id, requestId } : undefined,
+      }]);
     } finally {
       setIsLoading(false);
+      setStatusMsg('');
+    }
+  };
+
+  const fetchSaved = async (base: Record<string, string>, requestId: string): Promise<FeedbackResponse | null> => {
+    const r = await callGas<{ found: boolean; attempt: number; result: FeedbackResult }>({ action: 'lastResult', ...base, requestId }, { retries: 0 });
+    return r.found ? { attempt: r.attempt, result: r.result } : null;
+  };
+
+  /** 연결이 끊겼을 때 서버에 이미 저장된 결과를 다시 불러옵니다. */
+  const recoverSaved = async (item: HistoryItem) => {
+    if (!item.recoverFor || recovering) return;
+    setRecovering(item.id);
+    try {
+      const base = { accessCode: student.accessCode, studentId: student.studentId, studentName: student.studentName, assignmentId: item.recoverFor.assignmentId };
+      const found = await fetchSaved(base, item.recoverFor.requestId);
+      if (found) {
+        onHistoryChange([
+          ...historyRef.current.filter((h) => h.id !== item.id),
+          { id: `${Date.now()}-ai`, type: 'ai', timestamp: new Date().toISOString(), text: '', result: found.result, attempt: found.attempt },
+        ]);
+        onAttempt(item.recoverFor.assignmentId, found.attempt);
+      } else {
+        push([{ id: `${Date.now()}-nf`, type: 'error', timestamp: new Date().toISOString(), text: '저장된 결과를 찾지 못했습니다. 채점이 끝나지 않았거나(요청이 도착하지 않음) 저장 후 30분이 지났을 수 있습니다. 남은 횟수를 확인하고 다시 요청해주세요.' }]);
+        onRefreshAssignments().catch(() => {});
+      }
+    } catch (e) {
+      push([{ id: `${Date.now()}-nf`, type: 'error', timestamp: new Date().toISOString(), text: errorMessage(e) }]);
+    } finally {
+      setRecovering('');
     }
   };
 
   const canSubmit = !!selected && !exhausted && (inputText.trim().length > 0 || !!file) && !isLoading && !fileLoading;
 
   return (
-    <div className="max-w-6xl mx-auto h-screen flex flex-col bg-white" {...getRootProps()}>
+    <div className="max-w-6xl mx-auto min-h-dvh lg:h-dvh flex flex-col bg-white" {...getRootProps()}>
       <input {...getInputProps()} />
 
       <AnimatePresence>
@@ -147,7 +202,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
         )}
       </AnimatePresence>
 
-      <header className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white z-10 shadow-sm shrink-0">
+      <header className="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-2 bg-white z-10 shadow-sm shrink-0 sticky top-0">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-8 h-8 bg-[#1a3a6b] rounded-lg flex items-center justify-center shrink-0">
             <FileText className="text-white w-5 h-5" />
@@ -164,9 +219,9 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
         </div>
       </header>
 
-      <main className="flex-1 overflow-hidden flex flex-col md:flex-row">
+      <main className="flex-1 lg:overflow-hidden flex flex-col lg:flex-row">
         {/* 입력 영역 */}
-        <section className="w-full md:w-[460px] p-4 sm:p-6 flex flex-col shrink-0 border-b md:border-b-0 md:border-r border-slate-200 overflow-y-auto order-1">
+        <section className="w-full lg:w-[460px] p-4 sm:p-6 flex flex-col shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 lg:overflow-y-auto order-1">
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-bold text-gray-500 tracking-wider">1. 피드백 받을 과제 선택 {maxAttempts > 0 && <span className="font-medium text-gray-400">(남은 횟수 / 과제당 {maxAttempts}회)</span>}</p>
             <button onClick={onRefreshAssignments} className={btnIconSm} title="과제 목록 새로고침">
@@ -262,9 +317,9 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
         </section>
 
         {/* 결과 영역 */}
-        <section ref={scrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-gray-50/30 order-2">
+        <section ref={scrollRef} className="flex-1 lg:overflow-y-auto p-4 sm:p-6 space-y-5 bg-gray-50/30 order-2 min-h-[40vh] lg:min-h-0">
           {history.length === 0 && !isLoading && (
-            <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-gray-400 gap-3">
+            <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-gray-500 gap-3">
               <Bot className="w-12 h-12 opacity-20" />
               <p className="font-medium text-center">과제를 고르고 1차 제출했던 내용을 올리면<br />여기에 피드백이 나타납니다.</p>
             </div>
@@ -275,7 +330,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
                 key={item.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className={`flex ${item.type === 'user' ? 'justify-end' : 'justify-start'}`}
+                className={`flex scroll-mt-20 ${item.type === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
                   className={`max-w-[92%] rounded-2xl p-4 shadow-sm ${
@@ -289,17 +344,24 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
                   {item.result ? (
                     <ResultCard result={item.result} attempt={item.attempt} maxAttempts={maxAttempts} />
                   ) : (
-                    <div className="whitespace-pre-wrap text-sm leading-relaxed">{item.text}</div>
+                    <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</div>
+                  )}
+                  {item.recoverFor && (
+                    <button onClick={() => recoverSaved(item)} disabled={!!recovering} className={`${btnGhostSm} mt-3`}>
+                      {recovering === item.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />} 저장된 결과 불러오기
+                    </button>
                   )}
                 </div>
               </motion.div>
             ))}
           </AnimatePresence>
           {isLoading && (
-            <div className="flex justify-start">
+            <div className="flex justify-start scroll-mt-20" role="status" aria-live="polite">
               <div className="bg-white p-4 rounded-2xl rounded-tl-none border border-slate-200 flex items-center gap-3 shadow-sm">
-                <Loader2 className="w-4 h-4 animate-spin text-[#1a3a6b]" />
-                <span className="text-sm text-gray-500 font-medium">AI가 문서를 분석 중입니다. 30초 정도 걸릴 수 있어요...</span>
+                <Loader2 className="w-4 h-4 animate-spin text-[#1a3a6b] shrink-0" />
+                <span className="text-sm text-slate-600 font-medium">
+                  {statusMsg || 'AI가 문서를 분석 중입니다. 30초 정도 걸릴 수 있어요. 다른 앱으로 넘어가지 말고 기다려주세요.'}
+                </span>
               </div>
             </div>
           )}

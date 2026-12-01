@@ -131,11 +131,13 @@ var HANDLERS = {
   login: handleLogin_,
   assignments: handleAssignments_,
   feedback: handleFeedback_,
+  lastResult: handleLastResult_,
   adminLogin: handleAdminLogin_,
   adminSubmissions: handleAdminSubmissions_,
   adminSaveSettings: handleAdminSaveSettings_,
   adminSaveAssignment: handleAdminSaveAssignment_,
   adminDeleteAssignment: handleAdminDeleteAssignment_,
+  adminGrade: handleAdminGrade_,
   adminSaveSecrets: handleAdminSaveSecrets_,
   adminCheckKey: handleAdminCheckKey_
 };
@@ -193,11 +195,7 @@ function handleFeedback_(req) {
 
   var result;
   try {
-    var payload = buildPayload_(settings, a, text, images, true);
-    var data = callGateway_(keyInfo.key, payload, settings, a, text, images);
-    var content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-    if (Array.isArray(content)) content = content.map(function (p) { return p && p.text ? p.text : ''; }).join('');
-    result = normalizeResult_(parseModelJson_(String(content || '')), a.criteria);
+    result = gradeWithModel_(settings, a, keyInfo.key, text, images);
   } catch (err) {
     endInflight_(studentId, a.id);
     throw err;
@@ -214,25 +212,113 @@ function handleFeedback_(req) {
   } finally {
     endInflight_(studentId, a.id);
   }
+  var out = publicResult_(a, result, feedbackText);
+  rememberResult_(studentId, a.id, req.requestId, attempt, out);
   return {
     ok: true,
     attempt: attempt,
     maxAttempts: settings.maxAttempts,
-    result: {
-      assignmentName: a.name,
-      totalScore: result.total,
-      maxScore: result.max,
-      scoreIncomplete: result.missing > 0,
-      overall: result.overall,
-      strengths: result.strengths,
-      improvements: result.improvements,
-      criteria: result.criteria,
-      feedbackText: feedbackText
-    }
+    result: out
+  };
+}
+
+/**
+ * 모바일에서는 앱을 바꾸거나 화면이 꺼지면 응답만 사라지는 일이 잦습니다.
+ * 채점을 끝낸 결과를 30분 동안 서버에 잠시 기억해 두었다가, 학생 화면이 요청 번호(requestId)로 되찾아 갈 수 있게 합니다.
+ * (시트에 이미 기록된 것과 같은 내용이며, 기억은 30분 뒤 사라집니다.)
+ */
+function rememberResult_(studentId, assignmentId, requestId, attempt, result) {
+  var rid = cleanRequestId_(requestId);
+  if (!rid) return;
+  try {
+    var copy = {};
+    Object.keys(result).forEach(function (k) { copy[k] = result[k]; });
+    copy.feedbackText = ''; // 화면에서 쓰지 않는 중복 본문은 빼서 용량을 줄임
+    CacheService.getScriptCache().put(
+      'last_' + studentId + '_' + assignmentId,
+      JSON.stringify({ requestId: rid, attempt: attempt, result: copy }),
+      1800
+    );
+  } catch (e) {
+    console.error('rememberResult_ failed: ' + e); // 기억하지 못해도 채점·시트 기록에는 영향 없음
+  }
+}
+
+function cleanRequestId_(v) {
+  var s = String(v || '');
+  return /^[A-Za-z0-9_-]{8,64}$/.test(s) ? s : '';
+}
+
+function handleLastResult_(req) {
+  requireStudent_(req);
+  checkStudentIdentity_(req);
+  var rid = cleanRequestId_(req.requestId);
+  if (!rid) return { ok: true, found: false };
+  var raw = CacheService.getScriptCache().get('last_' + String(req.studentId) + '_' + String(req.assignmentId || ''));
+  if (!raw) return { ok: true, found: false };
+  var saved;
+  try { saved = JSON.parse(raw); } catch (e) { return { ok: true, found: false }; }
+  if (!saved || saved.requestId !== rid) return { ok: true, found: false };
+  return { ok: true, found: true, attempt: saved.attempt, maxAttempts: getSettings_().maxAttempts, result: saved.result };
+}
+
+/** 모델을 호출해 루브릭 기준의 채점 결과를 만듭니다. (학생 요청과 교수자 일괄 채점이 함께 씁니다) */
+function gradeWithModel_(settings, a, key, text, images) {
+  var payload = buildPayload_(settings, a, text, images, true);
+  var data = callGateway_(key, payload, settings, a, text, images);
+  var content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (Array.isArray(content)) content = content.map(function (p) { return p && p.text ? p.text : ''; }).join('');
+  return normalizeResult_(parseModelJson_(String(content || '')), a.criteria);
+}
+
+function publicResult_(a, result, feedbackText) {
+  return {
+    assignmentName: a.name,
+    totalScore: result.total,
+    maxScore: result.max,
+    scoreIncomplete: result.missing > 0,
+    overall: result.overall,
+    strengths: result.strengths,
+    improvements: result.improvements,
+    criteria: result.criteria,
+    feedbackText: feedbackText
   };
 }
 
 /* ─────────────────────────── 관리자 ─────────────────────────── */
+
+/**
+ * 교수자 일괄 채점의 한 건. 학생 한 명의 문서를 채점해 돌려줍니다.
+ * - 학생 피드백 횟수를 쓰지 않고(시트에는 회차 "교수자"로 기록), 비활성 과제도 채점할 수 있습니다.
+ * - 항상 교수자 키를 씁니다. save 가 false 면 시트에 기록하지 않습니다.
+ */
+function handleAdminGrade_(req) {
+  requireAdmin_(req);
+  checkStudentIdentity_(req);
+  var settings = getSettings_();
+  var a = findAssignment_(String(req.assignmentId || ''));
+  if (!a) fail_('NO_ASSIGNMENT', '과제를 찾을 수 없습니다. 삭제되었을 수 있습니다.');
+
+  var text = String(req.text || '').trim();
+  var images = sanitizeImages_(req.images);
+  if (text.length > APP.MAX_TEXT) text = text.slice(0, APP.MAX_TEXT);
+  if (text.length < 10 && images.length === 0) fail_('EMPTY', '문서 내용을 읽지 못했습니다. (텍스트가 없는 파일이거나 내용이 너무 짧습니다)');
+
+  var key = prop_('MINDLOGIC_API_KEY');
+  if (!key) fail_('NOT_CONFIGURED', '교수자 API 키가 등록되지 않았습니다. [키·접속 설정]에서 먼저 등록해주세요.');
+
+  var result = gradeWithModel_(settings, a, key, text, images);
+  if (result.unreadable) {
+    fail_('UNREADABLE', '문서 내용을 확인할 수 없습니다. 파일이 비어 있거나 읽을 수 없는 형식일 수 있습니다.');
+  }
+  var feedbackText = composeFeedbackText_(result, a);
+  var saved = false;
+  if (req.save !== false) {
+    appendSubmission_(a, req, text, images.length, result, feedbackText, settings, { batch: true });
+    saved = true;
+  }
+  return { ok: true, saved: saved, result: publicResult_(a, result, feedbackText) };
+}
 
 function handleAdminLogin_(req) {
   requireAdmin_(req);
@@ -406,8 +492,11 @@ function countAttempts_(a, studentId) {
   (a.sheets || []).forEach(function (ref) {
     var sh = ss.getSheetByName(ref.name);
     if (!sh || sh.getLastRow() < 2) return;
-    var ids = sh.getRange(2, 2, sh.getLastRow() - 1, 1).getValues();
-    for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === studentId) n++;
+    // 2열=학번, 4열=회차. 교수자 일괄 채점 행은 회차가 "교수자"(글자)라서 학생 횟수에 세지 않습니다.
+    var rows = sh.getRange(2, 2, sh.getLastRow() - 1, 3).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i][0]) === studentId && typeof rows[i][2] === 'number') n++;
+    }
   });
   return n;
 }
@@ -946,7 +1035,8 @@ function writeHeader_(sh, headers) {
   sh.getRange(1, 2, sh.getMaxRows(), 1).setNumberFormat('@'); // 학번은 텍스트로 (앞자리 0 보존)
 }
 
-function appendSubmission_(a, req, text, imageCount, result, feedbackText, settings) {
+function appendSubmission_(a, req, text, imageCount, result, feedbackText, settings, opts) {
+  var batch = !!(opts && opts.batch);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -955,10 +1045,10 @@ function appendSubmission_(a, req, text, imageCount, result, feedbackText, setti
     if (!sh) sh = createSubmissionSheet_(ss, a.sheetName, tabHeaders_(a.criteria));
     var studentId = String(req.studentId);
     var used = countAttempts_(a, studentId);
-    if (settings.maxAttempts > 0 && used >= settings.maxAttempts) {
+    if (!batch && settings.maxAttempts > 0 && used >= settings.maxAttempts) {
       fail_('LIMIT', '이 과제는 피드백을 최대 ' + settings.maxAttempts + '회까지 받을 수 있는데, 이미 모두 사용했습니다.');
     }
-    var attempt = used + 1;
+    var attempt = batch ? '교수자' : used + 1;
     var full = settings.storeMode !== 'scores';
     var perCriterion = result.criteria.map(function (c) { return c.comment ? '■ ' + c.name + ': ' + c.comment : ''; }).filter(Boolean).join('\n');
     var original = text + (imageCount ? '\n\n[첨부 이미지 ' + imageCount + '장]' : '');

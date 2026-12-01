@@ -106,6 +106,9 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
             onChange={(e) => setStudentName(e.target.value)}
             placeholder="성함을 입력하세요"
             autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
             maxLength={30}
           />
         </Field>

@@ -1,15 +1,16 @@
 import { useCallback, useState } from 'react';
 import { motion } from 'motion/react';
-import { AlertCircle, ChevronLeft, ClipboardList, KeyRound, LayoutList, Loader2, Lock, UserCog } from 'lucide-react';
+import { AlertCircle, ChevronLeft, ClipboardList, Files, KeyRound, LayoutList, Loader2, Lock, UserCog } from 'lucide-react';
 import type { Assignment, SecretsInfo, Settings } from '../../types';
 import { callGas, errorMessage } from '../../lib/api';
 import { btnGhost, btnIcon, btnPrimary, inputCls } from '../ui';
 import SubmissionsTab from './SubmissionsTab';
 import AssignmentsTab from './AssignmentsTab';
+import BatchTab from './BatchTab';
 import SettingsTab from './SettingsTab';
 import AccessTab from './AccessTab';
 
-type Tab = 'submissions' | 'assignments' | 'persona' | 'access';
+type Tab = 'submissions' | 'assignments' | 'batch' | 'persona' | 'access';
 
 export type AdminCall = <T = Record<string, unknown>>(body: Record<string, unknown>) => Promise<T>;
 
@@ -75,6 +76,7 @@ export default function AdminView({ onBack }: { onBack: () => void }) {
 
   const tabs: { id: Tab; label: string; icon: typeof LayoutList }[] = [
     { id: 'assignments', label: '과제·루브릭', icon: LayoutList },
+    { id: 'batch', label: '일괄 채점', icon: Files },
     { id: 'submissions', label: '피드백 기록', icon: ClipboardList },
     { id: 'persona', label: '페르소나·AI 설정', icon: UserCog },
     { id: 'access', label: '키·접속 설정', icon: KeyRound },
@@ -99,6 +101,7 @@ export default function AdminView({ onBack }: { onBack: () => void }) {
 
       <div className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
         {tab === 'assignments' && <AssignmentsTab call={call} assignments={assignments} onChange={setAssignments} />}
+        {tab === 'batch' && <BatchTab call={call} assignments={assignments} />}
         {tab === 'submissions' && <SubmissionsTab call={call} assignments={assignments} />}
         {tab === 'persona' && <SettingsTab call={call} settings={settings} onSaved={setSettings} />}
         {tab === 'access' && (
