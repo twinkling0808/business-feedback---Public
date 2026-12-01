@@ -708,6 +708,28 @@ describe('GAS 백엔드', () => {
       expect(String(row[11])).toContain('충분히 긴 제출 문서입니다.');
     });
 
+    it('파일명을 함께 보내면 회차 칸에 "교수자(파일명)"으로 기록해 어느 파일인지 구분한다 (학생 횟수에는 영향 없음)', async () => {
+      const a = await saveRubric();
+      for (const name of ['20241234_홍길동_수정.pdf', '20241234_홍길동.jpg']) {
+        env.reply(200, goodReply());
+        expect(grade(a.id, { sourceName: name }).ok).toBe(true);
+      }
+      const rows = env.ss.getSheetByName('1주차 보고서')!.data;
+      expect(rows[1][3]).toBe('교수자(20241234_홍길동_수정.pdf)');
+      expect(rows[2][3]).toBe('교수자(20241234_홍길동.jpg)');
+      expect(env.post({ action: 'login', ...student }).usage[a.id]).toBe(0);
+    });
+
+    it('파일명이 길거나 이상한 문자를 담아도 안전하게 줄이고 다듬는다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      grade(a.id, { sourceName: '=HYPERLINK("x")\n' + 'a'.repeat(100) });
+      const label = String(env.ss.getSheetByName('1주차 보고서')!.data[1][3]);
+      expect(label.startsWith('교수자(=HYPERLINK')).toBe(true); // 맨 앞이 "교수자" 라서 수식으로 해석되지 않음
+      expect(label.includes('\n')).toBe(false);
+      expect(label.length).toBeLessThanOrEqual(5 + 60 + 1);
+    });
+
     it('학생의 피드백 횟수를 소모하지 않는다 (학생은 그대로 2회를 쓸 수 있다)', async () => {
       const a = await saveRubric();
       for (let i = 0; i < 3; i++) { env.reply(200, goodReply()); expect(grade(a.id).ok).toBe(true); }

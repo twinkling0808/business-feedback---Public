@@ -40,6 +40,8 @@ export const ACCEPT = {
 export const BATCH_ACCEPT = {
   ...ACCEPT,
   'text/plain': ['.txt'],
+  'application/zip': ['.zip'],
+  'application/x-zip-compressed': ['.zip'],
 };
 
 /** 텍스트 파일을 읽습니다. 윈도우 메모장의 옛 한글 인코딩(CP949/EUC-KR)도 자동으로 처리합니다. */

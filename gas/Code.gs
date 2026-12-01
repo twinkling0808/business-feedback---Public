@@ -314,7 +314,7 @@ function handleAdminGrade_(req) {
   var feedbackText = composeFeedbackText_(result, a);
   var saved = false;
   if (req.save !== false) {
-    appendSubmission_(a, req, text, images.length, result, feedbackText, settings, { batch: true });
+    appendSubmission_(a, req, text, images.length, result, feedbackText, settings, { batch: true, sourceName: req.sourceName });
     saved = true;
   }
   return { ok: true, saved: saved, result: publicResult_(a, result, feedbackText) };
@@ -1048,7 +1048,7 @@ function appendSubmission_(a, req, text, imageCount, result, feedbackText, setti
     if (!batch && settings.maxAttempts > 0 && used >= settings.maxAttempts) {
       fail_('LIMIT', '이 과제는 피드백을 최대 ' + settings.maxAttempts + '회까지 받을 수 있는데, 이미 모두 사용했습니다.');
     }
-    var attempt = batch ? '교수자' : used + 1;
+    var attempt = batch ? batchLabel_(opts.sourceName) : used + 1;
     var full = settings.storeMode !== 'scores';
     var perCriterion = result.criteria.map(function (c) { return c.comment ? '■ ' + c.name + ': ' + c.comment : ''; }).filter(Boolean).join('\n');
     var original = text + (imageCount ? '\n\n[첨부 이미지 ' + imageCount + '장]' : '');
@@ -1075,6 +1075,12 @@ function appendSubmission_(a, req, text, imageCount, result, feedbackText, setti
   } finally {
     lock.releaseLock();
   }
+}
+
+/** 교수자 일괄 채점 행의 회차 칸 표기. 글자("교수자(파일명)")라서 학생 피드백 횟수에는 세지 않습니다. */
+function batchLabel_(sourceName) {
+  var name = String(sourceName || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return name ? '교수자(' + name + ')' : '교수자';
 }
 
 /** 시트가 수식으로 해석하지 않도록, 위험한 첫 글자 앞에 작은따옴표를 붙입니다. */
