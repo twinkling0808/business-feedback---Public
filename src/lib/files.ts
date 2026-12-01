@@ -32,6 +32,22 @@ export const ACCEPT = {
   'image/webp': ['.webp'],
 };
 
+/** 교수자 일괄 채점에서만 받는 형식: 학생 화면의 ACCEPT 에 텍스트 파일을 더한 것 */
+export const BATCH_ACCEPT = {
+  ...ACCEPT,
+  'text/plain': ['.txt'],
+};
+
+/** 텍스트 파일을 읽습니다. 윈도우 메모장의 옛 한글 인코딩(CP949/EUC-KR)도 자동으로 처리합니다. */
+export async function readTextFile(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder('euc-kr').decode(buf);
+  }
+}
+
 export async function prepareFile(file: File): Promise<PreparedFile> {
   if (file.size > MAX_FILE_BYTES) {
     throw new Error('파일이 너무 큽니다. 15MB 이하의 파일을 올려주세요.');
@@ -42,7 +58,12 @@ export async function prepareFile(file: File): Promise<PreparedFile> {
   if (/^image\/(png|jpeg|webp)$/.test(file.type)) {
     return { text: '', images: [await imageFileToJpeg(file)], note: '이미지를 AI가 직접 읽습니다.' };
   }
-  throw new Error('PDF, PNG, JPG, WEBP 파일만 올릴 수 있습니다. 한글(HWP)·PPT 파일은 PDF로 저장해서 올려주세요.');
+  if (file.type === 'text/plain' || /\.txt$/i.test(file.name)) {
+    const text = (await readTextFile(file)).replace(/^\uFEFF/, '').trim();
+    if (text.length < 10) throw new Error('텍스트 파일의 내용이 너무 짧거나 비어 있습니다.');
+    return { text: text.slice(0, MAX_TEXT_CHARS), images: [], note: `텍스트 ${text.length.toLocaleString()}자를 읽었습니다.` };
+  }
+  throw new Error('PDF, PNG, JPG, WEBP, TXT 파일만 올릴 수 있습니다. 한글(HWP)·워드·PPT 파일은 PDF로 저장해서 올려주세요.');
 }
 
 async function preparePdf(file: File): Promise<PreparedFile> {
