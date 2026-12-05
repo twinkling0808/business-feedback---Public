@@ -156,7 +156,7 @@ function handleLogin_(req) {
   var own = cleanKey_(req.apiKey);
   var low = creditLow_(s, false);
   var mode = low ? 'student' : s.keyMode;
-  if (mode === 'student' && !own) fail_('KEY_REQUIRED', '본인의 마인드로직 API 키를 입력해주세요.');
+  if (mode === 'student' && !own) fail_('KEY_REQUIRED', KEY_REQUIRED_MESSAGE);
   if (own && mode !== 'professor') gatewayGet_(own, '/models/'); // 키 유효성 확인
   var list = studentAssignments_(String(req.studentId), s);
   return { ok: true, keyMode: mode, creditLow: low, siteTitle: s.siteTitle, maxAttempts: s.maxAttempts, storeMode: s.storeMode, assignments: list.assignments, usage: list.usage };
@@ -516,7 +516,9 @@ function countAttempts_(a, studentId) {
 
 var CREDIT_CACHE_KEY = 'credit_remaining';
 var CREDIT_CACHE_SEC = 300;
-var CREDIT_LOW_MESSAGE = '이 사이트의 공용 이용 한도가 소진되어, 지금은 본인의 마인드로직 API 키가 필요합니다. 로그아웃한 뒤 처음 화면에서 본인의 API 키를 입력하고 다시 시작해주세요.';
+// 학생에게 보이는 문구에는 "마인드로직" 대신 학교 AI 플랫폼이라고 씁니다. (화면 쪽 이름은 src/components/KeyGuide.tsx)
+var KEY_REQUIRED_MESSAGE = '본인의 학교 AI 플랫폼 API 키를 입력해주세요.';
+var CREDIT_LOW_MESSAGE = '이 사이트의 공용 이용 한도가 소진되어, 지금은 본인의 학교 AI 플랫폼 API 키가 필요합니다. 로그아웃한 뒤 처음 화면에서 본인의 API 키를 입력하고 다시 시작해주세요.';
 
 /** 마인드로직 /credits/ 응답에서 남은 크레딧(total.remaining)을 읽습니다. 읽을 수 없으면 null */
 function creditRemaining_(credits) {
@@ -553,7 +555,7 @@ function resolveKey_(settings, req) {
   var own = cleanKey_(req.apiKey);
   var low = creditLow_(settings, true);
   if (settings.keyMode === 'student' || low) {
-    if (!own) fail_('KEY_REQUIRED', low ? CREDIT_LOW_MESSAGE : '본인의 마인드로직 API 키를 입력해주세요.');
+    if (!own) fail_('KEY_REQUIRED', low ? CREDIT_LOW_MESSAGE : KEY_REQUIRED_MESSAGE);
     return { key: own, source: 'student' };
   }
   if (settings.keyMode === 'either' && own) return { key: own, source: 'student' };
