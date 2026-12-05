@@ -315,6 +315,15 @@ describe('GAS 백엔드', () => {
       expect(res.result.scoreIncomplete).toBe(true);
     });
 
+    it('프롬프트가 변환 과정에서 생긴 줄바꿈·띄어쓰기를 지적하지 말라고 안내한다', async () => {
+      const a = await saveRubric();
+      env.reply(200, goodReply());
+      env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+      const system: string = (env.calls[0].payload as any).messages[0].content;
+      expect(system).toContain('변환 과정에서 생긴');
+      expect(system).toContain('한 줄 안에서 분명히 틀린 띄어쓰기만');
+    });
+
     it('JSON 스키마가 소수 점수를 허용하고 프롬프트에 소수 허용이 안내된다', async () => {
       const a = await saveRubric();
       env.reply(200, goodReply());
