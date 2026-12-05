@@ -12,6 +12,7 @@ const MIME: Record<string, string> = {
   jpeg: 'image/jpeg',
   webp: 'image/webp',
   txt: 'text/plain',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
 export interface ZipSource {
@@ -59,7 +60,8 @@ export function isZipFile(file: { name: string; type: string }): boolean {
   return /\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed';
 }
 
-export async function expandZip(file: File): Promise<ZipResult> {
+/** `supported` 로 가져올 파일 형식을 바꿀 수 있습니다. (기본: 학생 제출물 형식, 루브릭 가져오기는 .xlsx) */
+export async function expandZip(file: File, supported: RegExp = SUPPORTED): Promise<ZipResult> {
   if (file.size > MAX_ZIP_BYTES) {
     return { entries: [], skipped: [`${file.name} (압축파일이 너무 큽니다. ${Math.round(MAX_ZIP_BYTES / 1024 / 1024)}MB 이하로 나누어 올려주세요)`] };
   }
@@ -84,7 +86,7 @@ export async function expandZip(file: File): Promise<ZipResult> {
     if (isJunkPath(path)) continue;
     const name = path.split('/').pop() ?? path;
     if (/\.zip$/i.test(name)) { skipped.push(`${name} (압축파일 안의 압축파일은 풀지 않습니다)`); continue; }
-    if (!SUPPORTED.test(name)) { skipped.push(`${name} (지원하지 않는 형식)`); continue; }
+    if (!supported.test(name)) { skipped.push(`${name} (지원하지 않는 형식)`); continue; }
     const declared = (e as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
     if (declared > MAX_ENTRY_BYTES) { skipped.push(`${name} (파일이 너무 큽니다)`); continue; }
     declaredTotal += declared;
