@@ -18,7 +18,9 @@ async function loadPdfjs() {
 export const MAX_FILE_BYTES = 15 * 1024 * 1024;
 export const MAX_TEXT_CHARS = 30000;
 const MAX_IMAGE_SIDE = 1600;
-const MAX_PDF_IMAGE_PAGES = 4;
+const MAX_PDF_IMAGE_PAGES = 6;
+/** 글자가 있는 PDF 도 이 쪽수 이하이면 쪽 모양(그림·구성)을 보도록 이미지로 함께 보냅니다. 이미지 상한(MAX_TOTAL_IMAGES)과 같습니다. */
+const MAX_PDF_VISUAL_PAGES = 6;
 const MIN_PDF_TEXT_CHARS = 40;
 
 /** 한 번에 첨부할 수 있는 파일 수 */
@@ -130,29 +132,37 @@ async function preparePdf(file: File): Promise<PreparedFile> {
   }
   text = text.replace(/[ \t]+/g, ' ').trim();
 
-  if (text.length >= MIN_PDF_TEXT_CHARS) {
-    return { text: text.slice(0, MAX_TEXT_CHARS), images: [], note: `PDF에서 텍스트 ${text.length.toLocaleString()}자를 읽었습니다.` };
-  }
-
-  // 스캔본 PDF: 앞쪽 몇 쪽을 이미지로 변환해서 보냅니다.
+  const hasText = text.length >= MIN_PDF_TEXT_CHARS;
+  // 글자가 있는 PDF: 쪽수가 적으면(슬라이드 등) 그림·구성도 평가할 수 있게 쪽 이미지를 함께 보냅니다.
+  // 쪽수가 많은 문서는 크레딧을 아끼려고 글자만 보냅니다.
+  const withPages = !hasText || pdf.numPages <= MAX_PDF_VISUAL_PAGES;
+  const pages = hasText ? pdf.numPages : Math.min(pdf.numPages, MAX_PDF_IMAGE_PAGES);
   const images: PreparedImage[] = [];
-  const pages = Math.min(pdf.numPages, MAX_PDF_IMAGE_PAGES);
-  try {
-    for (let i = 1; i <= pages; i++) {
-      const page = await pdf.getPage(i);
-      const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(2, MAX_IMAGE_SIDE / Math.max(base.width, base.height));
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('canvas');
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-      images.push({ mimeType: 'image/jpeg', data: canvasToJpegBase64(canvas) });
+  if (withPages) {
+    try {
+      for (let i = 1; i <= pages; i++) {
+        const page = await pdf.getPage(i);
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(2, MAX_IMAGE_SIDE / Math.max(base.width, base.height));
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('canvas');
+        await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+        images.push({ mimeType: 'image/jpeg', data: canvasToJpegBase64(canvas) });
+      }
+    } catch {
+      // 글자는 이미 읽었으므로 쪽 이미지 변환만 실패하면 글자만으로 진행합니다. (스캔본은 이미지가 전부라 실패)
+      if (!hasText) throw new Error(PDF_UNAVAILABLE);
+      images.length = 0;
     }
-  } catch {
-    throw new Error(PDF_UNAVAILABLE);
+  }
+  if (hasText) {
+    const chars = `PDF에서 텍스트 ${text.length.toLocaleString()}자를 읽었습니다.`;
+    const note = images.length > 0 ? `${chars} 그림·구성도 볼 수 있게 ${images.length}쪽을 이미지로 함께 보냅니다.` : chars;
+    return { text: text.slice(0, MAX_TEXT_CHARS), images, note };
   }
   const more = pdf.numPages > pages ? ` (앞 ${pages}쪽만 사용, 전체 ${pdf.numPages}쪽)` : '';
   return { text: '', images, note: `스캔본 PDF로 보여 이미지로 변환해 보냅니다${more}.` };
