@@ -30,6 +30,7 @@ export interface PreparedFile {
 }
 
 export const ACCEPT = {
+  'text/plain': ['.txt'],
   'application/pdf': ['.pdf'],
   'image/png': ['.png'],
   'image/jpeg': ['.jpg', '.jpeg'],
@@ -39,7 +40,6 @@ export const ACCEPT = {
 /** 교수자 일괄 채점에서만 받는 형식: 학생 화면의 ACCEPT 에 텍스트 파일을 더한 것 */
 export const BATCH_ACCEPT = {
   ...ACCEPT,
-  'text/plain': ['.txt'],
   'application/zip': ['.zip'],
   'application/x-zip-compressed': ['.zip'],
 };
@@ -52,6 +52,20 @@ export async function readTextFile(file: File): Promise<string> {
   } catch {
     return new TextDecoder('euc-kr').decode(buf);
   }
+}
+
+/**
+ * 올릴 수 없는 파일을 학생이 어떻게 바꿔서 올리면 되는지 알려 줍니다.
+ * 한글(HWP)·워드 등은 브라우저에서 내용을 읽을 수 없어, 텍스트를 붙여넣거나 PDF로 저장해야 합니다.
+ */
+export function unsupportedMessage(filename: string): string {
+  const ext = (filename.split('.').pop() ?? '').toLowerCase();
+  const howTo = '내용을 복사해서 입력칸에 붙여넣거나, PDF 또는 텍스트(TXT) 파일로 저장해서 첨부해주세요.';
+  if (ext === 'hwp' || ext === 'hwpx') return `한글(HWP) 파일은 읽을 수 없습니다. ${howTo}\n(한글 프로그램에서 [파일 → PDF로 저장하기])`;
+  if (ext === 'doc' || ext === 'docx') return `워드 파일은 읽을 수 없습니다. ${howTo}\n(워드에서 [파일 → 다른 이름으로 저장 → PDF])`;
+  if (ext === 'ppt' || ext === 'pptx' || ext === 'key') return `프레젠테이션 파일은 읽을 수 없습니다. 내용을 복사해서 붙여넣거나, PDF로 저장해서 첨부해주세요.`;
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') return `엑셀(표) 파일은 읽을 수 없습니다. 내용을 복사해서 붙여넣거나, PDF로 저장해서 첨부해주세요.`;
+  return `이 형식은 읽을 수 없습니다. PDF, 이미지(PNG·JPG·WEBP), 텍스트(TXT) 파일만 첨부할 수 있습니다. ${howTo}`;
 }
 
 type Kind = 'pdf' | 'image' | 'text' | 'heic' | null;
@@ -84,7 +98,7 @@ export async function prepareFile(file: File): Promise<PreparedFile> {
     if (text.length < 10) throw new Error('텍스트 파일의 내용이 너무 짧거나 비어 있습니다.');
     return { text: text.slice(0, MAX_TEXT_CHARS), images: [], note: `텍스트 ${text.length.toLocaleString()}자를 읽었습니다.` };
   }
-  throw new Error('PDF, PNG, JPG, WEBP, TXT 파일만 올릴 수 있습니다. 한글(HWP)·워드·PPT 파일은 PDF로 저장해서 올려주세요.');
+  throw new Error(unsupportedMessage(file.name));
 }
 
 async function preparePdf(file: File): Promise<PreparedFile> {

@@ -5,7 +5,7 @@ import { Bot, ChevronDown, FileText, FileUp, Loader2, LogOut, Paperclip, Refresh
 import type { FeedbackResult, HistoryItem, PreparedImage, PublicAssignment, StudentInfo } from '../types';
 import { ApiError, callGas, errorMessage } from '../lib/api';
 import { sendWithRecovery } from '../lib/recover';
-import { ACCEPT, MAX_TEXT_CHARS, prepareFile, type PreparedFile } from '../lib/files';
+import { ACCEPT, MAX_TEXT_CHARS, prepareFile, unsupportedMessage, type PreparedFile } from '../lib/files';
 import { totalScore } from '../lib/rubric';
 import { Notice, btnAccentSm, btnGhostSm, btnIcon, btnIconDangerSm, btnIconSm, btnPrimary, inputCls } from './ui';
 import ResultCard from './ResultCard';
@@ -81,7 +81,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
       setFileError(
         rejected.some((r) => /\.hei[cf]$/i.test(r.file.name))
           ? '아이폰 사진 형식(HEIC)은 올릴 수 없습니다. 사진을 JPG로 저장하거나(설정 → 카메라 → 포맷 → 호환성 우선), 화면을 캡처한 이미지를 올려주세요.'
-          : 'PDF, PNG, JPG, WEBP 파일만 올릴 수 있습니다. 한글·워드·PPT 파일은 PDF로 저장해서 올려주세요.',
+          : unsupportedMessage(rejected[0]?.file.name ?? ''),
       ),
     noClick: true,
     multiple: false,
@@ -197,7 +197,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           >
             <FileUp className="w-20 h-20 mb-4 animate-bounce" />
             <h2 className="text-3xl font-bold mb-2">여기에 파일을 놓으세요</h2>
-            <p className="text-lg opacity-80">PDF, 이미지(PNG·JPG·WEBP)를 인식합니다.</p>
+            <p className="text-lg opacity-80">PDF, 이미지(PNG·JPG·WEBP), 텍스트(TXT)를 인식합니다.</p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -280,16 +280,20 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           <div className="flex items-center justify-between mt-5 mb-2">
             <p className="text-xs font-bold text-gray-500 tracking-wider">2. 문서 입력</p>
             <button type="button" onClick={open} className={btnAccentSm}>
-              <Paperclip className="w-3 h-3" /> 파일 첨부 (PDF·이미지)
+              <Paperclip className="w-3 h-3" /> 파일 첨부 (PDF·이미지·TXT)
             </button>
           </div>
           <textarea
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onPaste={handlePaste}
-            placeholder="작성한 문서를 붙여넣거나 직접 입력하세요. PDF·이미지는 첨부하거나 드래그해서 올릴 수 있습니다."
+            placeholder="작성한 문서를 붙여넣거나 직접 입력하세요. PDF·이미지·텍스트 파일은 첨부하거나 드래그해서 올릴 수 있습니다."
             className={`${inputCls} min-h-[180px] flex-1 resize-none leading-relaxed`}
           />
+
+          <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+            <b>한글(HWP)·워드·PPT 파일은 첨부해도 읽을 수 없습니다.</b> 내용을 복사해서 위 입력칸에 붙여넣거나, <b>PDF 또는 텍스트(TXT) 파일로 저장한 뒤</b> 첨부해주세요.
+          </p>
 
           {fileLoading && (
             <div className="mt-3 flex items-center gap-2 text-xs text-gray-500"><Loader2 className="w-4 h-4 animate-spin" /> 파일을 읽는 중...</div>
