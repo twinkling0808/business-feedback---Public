@@ -509,7 +509,10 @@ describe('GAS 백엔드', () => {
       const a = await saveRubric();
       env.post({ action: 'adminSaveSettings', ...admin, settings: { keyMode: 'student' } });
       expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
-      expect(env.post({ action: 'login', ...student })).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+      const needKey = env.post({ action: 'login', ...student });
+      expect(needKey).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+      expect(needKey.message).toContain('학교 AI 플랫폼'); // 학생에게 "마인드로직"이라는 이름은 보이지 않는다
+      expect(needKey.message).not.toContain('마인드로직');
       env.reply(200, validReply());
       expect(env.post({ action: 'feedback', ...student, apiKey: 'student-key-abcdef', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(true);
       expect(env.calls[0].auth).toBe('Bearer student-key-abcdef');
@@ -584,6 +587,8 @@ describe('GAS 백엔드', () => {
         const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
         expect(res).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
         expect(res.message).toContain('공용 이용 한도');
+        expect(res.message).toContain('학교 AI 플랫폼');
+        expect(res.message).not.toContain('마인드로직');
         expect(env.calls).toHaveLength(0); // 채점 요청마다 크레딧을 조회하지 않는다
         env.reply(200, validReply());
         expect(env.post({ action: 'feedback', ...student, apiKey: 'student-key-abcdef', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(true);

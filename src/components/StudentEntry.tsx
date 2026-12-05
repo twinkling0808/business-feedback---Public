@@ -4,6 +4,7 @@ import type { KeyMode, LoginData, StoreMode, StudentInfo } from '../types';
 import { callGas, errorMessage } from '../lib/api';
 import { HAS_BACKEND } from '../config';
 import { Field, Notice, btnGhost, btnPrimary, inputCls } from './ui';
+import KeyGuide, { PLATFORM_NAME } from './KeyGuide';
 
 interface Props {
   onStart: (info: StudentInfo, data: LoginData) => void;
@@ -130,13 +131,13 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
 
         {creditLow && (
           <Notice tone="info">
-            지금은 본인의 마인드로직 API 키를 입력해야 AI 피드백을 받을 수 있습니다. (이 사이트의 공용 이용 한도가 일시적으로 소진되었습니다.)
+            지금은 본인의 {PLATFORM_NAME} API 키를 입력해야 AI 피드백을 받을 수 있습니다. (이 사이트의 공용 이용 한도가 일시적으로 소진되었습니다.)
           </Notice>
         )}
 
         {canUseOwnKey && (
           <Field
-            label={needsKey ? '마인드로직 API 키' : '마인드로직 API 키 (선택)'}
+            label={needsKey ? `${PLATFORM_NAME} API 키` : `${PLATFORM_NAME} API 키 (선택)`}
             hint={
               needsKey
                 ? '본인의 API 키를 사용합니다. 키는 이 브라우저 탭에만 임시로 저장되며 시트에 기록되지 않습니다.'
@@ -156,6 +157,7 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
             </div>
           </Field>
         )}
+        {canUseOwnKey && <KeyGuide />}
 
         {error && <Notice tone="error">{error}</Notice>}
 
