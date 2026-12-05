@@ -388,7 +388,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
                   }`}
                 >
                   {item.result ? (
-                    <ResultCard result={item.result} attempt={item.attempt} maxAttempts={maxAttempts} />
+                    <ResultCard result={item.result} attempt={item.attempt} maxAttempts={maxAttempts} saveable />
                   ) : (
                     <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</div>
                   )}
