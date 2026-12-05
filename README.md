@@ -31,6 +31,10 @@
 
 `VITE_DEMO=1 npm run build` 로 서버 없이 동작하는 체험판을 만들 수 있습니다. 실제 `gas/Code.gs` 를 브라우저 안에서 가짜 구글 환경 위에 그대로 실행하고, AI 응답만 샘플로 대신합니다. (학생 수강 코드 `demo`, 관리자 비밀번호 `demo1234`)
 
+## 프로젝트 이해와 작업 규칙
+
+구조·설계 결정·운영 절차는 [docs/HANDOFF.md](docs/HANDOFF.md), 이 저장소에서 일하는 규칙(**코드를 바꾸면 문서도 같은 PR 에서 고친다**)은 [CLAUDE.md](CLAUDE.md) 를 보세요.
+
 ## 설정하기
 
 [docs/SETUP.md](docs/SETUP.md) 를 따라 하세요.
