@@ -108,6 +108,50 @@ export async function prepareFile(file: File): Promise<PreparedFile> {
   throw new Error(unsupportedMessage(file.name));
 }
 
+/** pdf.js 가 돌려주는 글자 조각 (필요한 값만) */
+export interface PdfTextItem {
+  str?: string;
+  /** [a, b, c, d, x, y] — x, y 는 조각의 시작 위치 */
+  transform?: number[];
+  width?: number;
+  hasEOL?: boolean;
+}
+
+/**
+ * 글자 조각을 이어 붙입니다. 조각마다 공백을 끼우면 글자 모양이 바뀌는 곳이나 줄이 끊긴 곳에서
+ * 없던 띄어쓰기가 생기므로(AI가 띄어쓰기 오류로 오해), 조각 사이의 실제 간격과 줄바꿈으로 판단합니다.
+ * - 같은 줄에서 앞 조각 끝과 다음 조각 시작 사이가 글자 크기의 약 20%를 넘으면 한 칸 띄웁니다.
+ * - 줄이 바뀌면 공백이 아니라 줄바꿈(\n)으로 남깁니다. (줄 끝에서 단어가 끊겼는지는 알 수 없으므로 합치지 않음)
+ */
+export function joinPdfItems(items: PdfTextItem[]): string {
+  let out = '';
+  let prev: PdfTextItem | null = null;
+  let eol = false;
+  for (const it of items) {
+    const str = it.str ?? '';
+    if (prev && str) {
+      const t = it.transform;
+      const pt = prev.transform;
+      const size = Math.abs(pt?.[3] ?? pt?.[0] ?? 0) || Math.abs(t?.[3] ?? t?.[0] ?? 0) || 10;
+      const newLine = eol || prev.hasEOL || (t && pt ? Math.abs(t[5] - pt[5]) > size * 0.6 : false);
+      if (newLine) {
+        if (!out.endsWith('\n')) out += '\n';
+      } else if (t && pt && typeof prev.width === 'number') {
+        const gap = t[4] - (pt[4] + prev.width);
+        if (gap > size * 0.2 && !/\s$/.test(out) && !/^\s/.test(str)) out += ' ';
+      }
+    }
+    if (str) {
+      out += str;
+      prev = it;
+      eol = false;
+    } else if (it.hasEOL) {
+      eol = true;
+    }
+  }
+  return out;
+}
+
 async function preparePdf(file: File): Promise<PreparedFile> {
   const pdfjs = await loadPdfjs();
   let pdf: PDFDocumentProxy;
@@ -125,12 +169,12 @@ async function preparePdf(file: File): Promise<PreparedFile> {
     for (let i = 1; i <= pdf.numPages && text.length <= MAX_TEXT_CHARS; i++) {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      text += content.items.map((it) => ('str' in it ? it.str : '')).join(' ') + '\n';
+      text += joinPdfItems(content.items as PdfTextItem[]) + '\n';
     }
   } catch {
     throw new Error(PDF_UNAVAILABLE);
   }
-  text = text.replace(/[ \t]+/g, ' ').trim();
+  text = text.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
   const hasText = text.length >= MIN_PDF_TEXT_CHARS;
   // 글자가 있는 PDF: 쪽수가 적으면(슬라이드 등) 그림·구성도 평가할 수 있게 쪽 이미지를 함께 보냅니다.

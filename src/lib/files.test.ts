@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { combineSubmission, kindOf, MAX_TEXT_CHARS, unsupportedMessage, type AttachedFile } from './files';
+import { combineSubmission, joinPdfItems, kindOf, MAX_TEXT_CHARS, unsupportedMessage, type AttachedFile } from './files';
 
 describe('파일 종류 판별 (종류를 비워 보내는 기기 포함)', () => {
   const cases: [string, string, string | null][] = [
@@ -125,5 +125,22 @@ describe('직접 입력과 여러 첨부 파일 합치기', () => {
     expect(r.text).toHaveLength(MAX_TEXT_CHARS);
     expect(r.truncated).toBe(true);
     expect(combineSubmission('짧은 글', []).truncated).toBe(false);
+  });
+});
+
+describe('PDF 글자 조각 이어 붙이기 (없던 띄어쓰기를 만들지 않음)', () => {
+  const it_ = (str: string, x: number, y = 700, width = str.length * 10, hasEOL = false) => ({ str, transform: [10, 0, 0, 10, x, y], width, hasEOL });
+  it('붙어 있는 조각(글자 모양만 바뀐 경우)은 공백 없이 잇는다', () => {
+    expect(joinPdfItems([it_('안녕', 0), it_('하세요', 20)])).toBe('안녕하세요');
+  });
+  it('실제로 떨어진 조각은 한 칸 띄운다', () => {
+    expect(joinPdfItems([it_('저는', 0), it_('학교에', 40)])).toBe('저는 학교에');
+  });
+  it('줄이 바뀌면 공백이 아니라 줄바꿈으로 남긴다', () => {
+    expect(joinPdfItems([it_('학교', 0, 700, 20, true), it_('에 갑니다', 0, 686)])).toBe('학교\n에 갑니다');
+    expect(joinPdfItems([it_('학교', 0, 700), it_('에', 0, 686)])).toBe('학교\n에');
+  });
+  it('이미 공백이 있으면 또 넣지 않고, 빈 조각은 무시한다', () => {
+    expect(joinPdfItems([it_('저는 ', 0), it_('', 30), it_('학교', 60)])).toBe('저는 학교');
   });
 });
