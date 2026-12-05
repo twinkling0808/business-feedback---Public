@@ -18,7 +18,7 @@ export function newCriterion(): Criterion {
     description: '',
     levels: emptyLevels(),
     penalty: '',
-    visibleToStudent: true,
+    visibleToStudent: false, // 세부 기준은 기본 비공개 (학생에게는 항목 이름·배점만 보임)
   };
 }
 

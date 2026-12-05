@@ -227,7 +227,7 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
             </Field>
             <label className="flex items-center gap-2 text-xs text-gray-500">
               <input type="checkbox" checked={c.visibleToStudent} onChange={(e) => setCriterion(i, { visibleToStudent: e.target.checked })} />
-              학생에게 세부 기준 공개 (해제하면 항목 이름·배점만 보이고, 세부 기준은 AI만 참고)
+              학생에게 세부 기준 공개 (기본은 비공개: 항목 이름·배점만 보이고, 세부 기준은 AI만 참고)
             </label>
           </div>
         ))}

@@ -31,7 +31,7 @@ describe('루브릭 엑셀', () => {
         row.getCell(4).value = `우수 기준 ${i + 1}`;
         row.getCell(7).value = `미흡 기준 ${i + 1}`;
         row.getCell(8).value = '감점 규칙';
-        row.getCell(9).value = i === 1 ? 'N' : '';
+        row.getCell(9).value = i === 1 ? 'Y' : i === 2 ? 'N' : i === 3 ? '네?' : '';
       }
     });
     const parsed = await parseRubricBuffer(buf);
@@ -40,12 +40,12 @@ describe('루브릭 엑셀', () => {
     expect(parsed.criteria).toHaveLength(8);
     expect(totalScore(parsed.criteria)).toBe(5 + 6 + 7 + 8 + 9 + 10 + 11 + 12);
     const first = parsed.criteria[0];
-    expect(first).toMatchObject({ name: '항목 1', maxScore: 5, description: '관점 1', penalty: '감점 규칙', visibleToStudent: true });
+    expect(first).toMatchObject({ name: '항목 1', maxScore: 5, description: '관점 1', penalty: '감점 규칙', visibleToStudent: false }); // 칸이 비어 있으면 비공개
     expect(first.levels).toEqual([
       { label: '우수', description: '우수 기준 1' },
       { label: '미흡', description: '미흡 기준 1' },
     ]);
-    expect(parsed.criteria[1].visibleToStudent).toBe(false);
+    expect(parsed.criteria.slice(1, 4).map((c) => c.visibleToStudent)).toEqual([true, false, false]); // Y 만 공개, N·알 수 없는 값은 비공개
     expect(new Set(parsed.criteria.map((c) => c.id)).size).toBe(8);
   });
 
