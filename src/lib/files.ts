@@ -18,7 +18,7 @@ async function loadPdfjs() {
 export const MAX_FILE_BYTES = 15 * 1024 * 1024;
 export const MAX_TEXT_CHARS = 30000;
 const MAX_IMAGE_SIDE = 1600;
-const MAX_PDF_IMAGE_PAGES = 4;
+const MAX_PDF_IMAGE_PAGES = 6;
 /** 글자가 있는 PDF 도 이 쪽수 이하이면 쪽 모양(그림·구성)을 보도록 이미지로 함께 보냅니다. 이미지 상한(MAX_TOTAL_IMAGES)과 같습니다. */
 const MAX_PDF_VISUAL_PAGES = 6;
 const MIN_PDF_TEXT_CHARS = 40;
