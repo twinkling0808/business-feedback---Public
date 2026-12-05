@@ -26,7 +26,7 @@ var APP = {
 
 var ASSIGNMENT_HEADERS = [
   'id', 'name', 'active', 'description', 'specialInstruction',
-  'criteriaJson', 'rubricVersion', 'sheetName', 'sheetHistoryJson', 'updatedAt'
+  'criteriaJson', 'rubricVersion', 'sheetName', 'sheetHistoryJson', 'updatedAt', 'studentNotice'
 ];
 
 var DEFAULT_PERSONA = {
@@ -903,6 +903,7 @@ function validateAssignment_(a) {
     active: a.active !== false,
     description: clip_(a.description, 2000).trim(),
     specialInstruction: clip_(a.specialInstruction, 3000).trim(),
+    studentNotice: clip_(a.studentNotice, 500).trim(),
     criteria: cleaned
   };
 }
@@ -954,7 +955,8 @@ function rowToAssignment_(r) {
     rubricVersion: Number(r[6]) || 1,
     sheetName: String(r[7] || ''),
     sheets: sheets,
-    updatedAt: String(r[9] || '')
+    updatedAt: String(r[9] || ''),
+    studentNotice: String(r[10] || '')
   };
 }
 
@@ -989,6 +991,7 @@ function publicAssignment_(a) {
     id: a.id,
     name: a.name,
     description: a.description,
+    studentNotice: a.studentNotice || '',
     criteria: a.criteria.map(function (c) {
       var shown = c.visibleToStudent !== false;
       return {
@@ -1051,7 +1054,8 @@ function saveAssignmentRecord_(input, prev) {
     rubricVersion: version,
     sheetName: sheetName,
     sheets: sheets,
-    updatedAt: now
+    updatedAt: now,
+    studentNotice: input.studentNotice
   };
   writeAssignmentRow_(rec, existing);
   return rec;
@@ -1061,8 +1065,11 @@ function writeAssignmentRow_(rec, existing) {
   var sh = getSheet_(APP.SHEET_ASSIGNMENTS, ASSIGNMENT_HEADERS);
   var row = [
     rec.id, rec.name, rec.active ? 'Y' : 'N', rec.description, rec.specialInstruction,
-    JSON.stringify(rec.criteria), rec.rubricVersion, rec.sheetName, JSON.stringify(rec.sheets), rec.updatedAt
+    JSON.stringify(rec.criteria), rec.rubricVersion, rec.sheetName, JSON.stringify(rec.sheets), rec.updatedAt, rec.studentNotice || ''
   ];
+  // 예전에 만든 시트는 머리글이 10칸뿐이므로, 새로 생긴 칸의 머리글을 채웁니다.
+  var lastHead = ASSIGNMENT_HEADERS.length;
+  sh.getRange(1, lastHead).setValue(ASSIGNMENT_HEADERS[lastHead - 1]).setFontWeight('bold');
   var values = sh.getDataRange().getValues();
   for (var i = 1; i < values.length; i++) {
     if (String(values[i][0]) === rec.id) {

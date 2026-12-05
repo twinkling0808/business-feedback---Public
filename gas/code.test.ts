@@ -165,6 +165,37 @@ describe('GAS 백엔드', () => {
       expect(c2).toMatchObject({ name: '문장 표현', maxScore: 30, description: '', levels: [] });
       expect(JSON.stringify(res)).not.toContain('근거 없으면 최대 8점'); // 감점 규칙은 학생에게 안 보임
     });
+
+    describe('학생용 안내(studentNotice)', () => {
+      it('저장한 안내가 학생 화면용 과제 정보와 관리자 목록에 나오고, AI 프롬프트에는 들어가지 않는다', async () => {
+        const a = await saveRubric({ studentNotice: '  구글폼 화면 캡처와 초청장 PDF를 함께 올리세요.\n(파일은 여러 개 가능)  ' });
+        expect(a.studentNotice).toBe('구글폼 화면 캡처와 초청장 PDF를 함께 올리세요.\n(파일은 여러 개 가능)');
+        expect(env.post({ action: 'login', ...student }).assignments[0].studentNotice).toContain('초청장 PDF');
+        expect(env.post({ action: 'assignments', ...student }).assignments[0].studentNotice).toContain('구글폼');
+        expect(env.post({ action: 'adminLogin', ...admin }).assignments[0].studentNotice).toContain('구글폼');
+        env.reply(200, llm({ unreadable: false, overall: '', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 1, comment: '' }, { id: 'c2', score: 1, comment: '' }] }));
+        env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+        expect(JSON.stringify(env.calls[0].payload)).not.toContain('초청장');
+      });
+
+      it('500자까지만 저장하고, 안내를 지우면 비운다', async () => {
+        const a = await saveRubric({ studentNotice: '가'.repeat(900) });
+        expect(a.studentNotice).toHaveLength(500);
+        const res = env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...rubric(), id: a.id, studentNotice: '' } });
+        expect(res.assignment.studentNotice).toBe('');
+        expect(env.post({ action: 'login', ...student }).assignments[0].studentNotice).toBe('');
+      });
+
+      it('안내 칸이 생기기 전에 만든 과제(10칸 행)도 안내 없이 정상으로 읽고, 머리글 칸을 채운다', async () => {
+        const a = await saveRubric();
+        const sh = env.ss.getSheetByName('_과제')!;
+        (sh.data as unknown[][]).forEach((row) => { row.length = 10; }); // 예전 시트 모양으로 되돌림
+        expect(env.post({ action: 'login', ...student }).assignments[0]).toMatchObject({ id: a.id, studentNotice: '' });
+        env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...rubric(), id: a.id, studentNotice: '새 안내' } });
+        expect(sh.data[0][10]).toBe('studentNotice');
+        expect(env.post({ action: 'login', ...student }).assignments[0].studentNotice).toBe('새 안내');
+      });
+    });
   });
 
   describe('피드백 요청', () => {

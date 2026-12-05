@@ -29,6 +29,7 @@ export function newAssignment(): Assignment {
     description: '',
     active: true,
     specialInstruction: '',
+    studentNotice: '',
     criteria: [newCriterion()],
     rubricVersion: 1,
     sheetName: '',

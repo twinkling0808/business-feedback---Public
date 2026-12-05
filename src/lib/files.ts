@@ -21,6 +21,11 @@ const MAX_IMAGE_SIDE = 1600;
 const MAX_PDF_IMAGE_PAGES = 4;
 const MIN_PDF_TEXT_CHARS = 40;
 
+/** 한 번에 첨부할 수 있는 파일 수 */
+export const MAX_FILES = 5;
+/** 첨부 전체에서 합친 이미지 수 상한. 서버(gas/Code.gs 의 APP.MAX_IMAGES)와 같은 값이어야 합니다. */
+export const MAX_TOTAL_IMAGES = 6;
+
 export interface PreparedFile {
   /** PDF에서 추출한 텍스트 (스캔본이면 빈 문자열) */
   text: string;
@@ -209,4 +214,49 @@ async function imageFileToJpeg(file: File): Promise<PreparedImage> {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+export interface AttachedFile {
+  id: string;
+  name: string;
+  prepared: PreparedFile;
+}
+
+export interface CombinedSubmission {
+  text: string;
+  images: PreparedImage[];
+  /** 글자 수 상한 때문에 뒤쪽이 잘렸는지 */
+  truncated: boolean;
+  /** 직접 입력·파일 글자·이미지 중 실제 내용이 하나라도 있는지 (파일 이름표만 있는 경우는 없음으로 봄) */
+  hasContent: boolean;
+}
+
+const cleanName = (name: string) => name.replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+
+/**
+ * 직접 입력한 글과 여러 첨부 파일을 하나의 제출물로 합칩니다.
+ * 파일이 2개 이상이면 AI가 어느 내용이 어느 파일인지 알 수 있게 파일마다 이름표를 붙입니다.
+ * (이미지는 첨부한 순서대로 이어 붙으며, 이름표에 몇 장인지 적습니다.)
+ * 파일이 1개 이하이면 예전과 똑같이 이름표 없이 이어 붙입니다.
+ */
+export function combineSubmission(typed: string, files: AttachedFile[]): CombinedSubmission {
+  const labeled = files.length >= 2;
+  const parts: string[] = [];
+  const t = typed.trim();
+  if (t) parts.push(labeled ? `[직접 입력한 내용]\n${t}` : t);
+  const images: PreparedImage[] = [];
+  files.forEach((f, i) => {
+    const body = f.prepared.text.trim();
+    const n = f.prepared.images.length;
+    images.push(...f.prepared.images);
+    if (!labeled) {
+      if (body) parts.push(body);
+      return;
+    }
+    const head = `[첨부 ${i + 1}: ${cleanName(f.name)}${n > 0 ? ` — 이미지 ${n}장` : ''}]`;
+    parts.push(body ? `${head}\n${body}` : head);
+  });
+  const joined = parts.join('\n\n');
+  const hasContent = t.length > 0 || files.some((f) => f.prepared.text.trim().length > 0) || images.length > 0;
+  return { text: joined.slice(0, MAX_TEXT_CHARS), images, truncated: joined.length > MAX_TEXT_CHARS, hasContent };
 }
