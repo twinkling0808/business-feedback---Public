@@ -31,6 +31,8 @@ export interface Assignment {
   description: string;
   active: boolean;
   specialInstruction: string;
+  /** 학생이 이 과제를 고르면 보이는 짧은 안내 (AI 프롬프트에는 들어가지 않음) */
+  studentNotice: string;
   criteria: Criterion[];
   rubricVersion: number;
   sheetName: string;
@@ -45,6 +47,7 @@ export interface PublicAssignment {
   id: string;
   name: string;
   description: string;
+  studentNotice?: string;
   criteria: Pick<Criterion, 'id' | 'name' | 'maxScore' | 'description' | 'levels'>[];
 }
 

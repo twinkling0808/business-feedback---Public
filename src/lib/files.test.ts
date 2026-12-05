@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { kindOf, unsupportedMessage } from './files';
+import { combineSubmission, kindOf, MAX_TEXT_CHARS, unsupportedMessage, type AttachedFile } from './files';
 
 describe('파일 종류 판별 (종류를 비워 보내는 기기 포함)', () => {
   const cases: [string, string, string | null][] = [
@@ -81,5 +81,49 @@ describe('구형 브라우저용 보충 기능', () => {
       Object.defineProperty(Array.prototype, 'at', { value: at, configurable: true, writable: true });
       Object.defineProperty(Object, 'hasOwn', { value: hasOwn, configurable: true, writable: true });
     }
+  });
+});
+
+describe('직접 입력과 여러 첨부 파일 합치기', () => {
+  const file = (id: string, name: string, text: string, imgs = 0): AttachedFile => ({
+    id,
+    name,
+    prepared: { text, images: Array.from({ length: imgs }, (_, i) => ({ mimeType: 'image/jpeg', data: `${id}-${i}` })), note: '' },
+  });
+
+  it('파일이 없거나 하나면 예전처럼 이름표 없이 이어 붙인다', () => {
+    expect(combineSubmission('  직접 쓴 글  ', [])).toMatchObject({ text: '직접 쓴 글', images: [], hasContent: true });
+    const one = combineSubmission('직접 쓴 글', [file('a', '보고서.pdf', 'PDF 본문')]);
+    expect(one.text).toBe('직접 쓴 글\n\nPDF 본문');
+    expect(one.text).not.toContain('[첨부');
+  });
+
+  it('파일이 둘 이상이면 파일마다 이름표를 붙이고, 이미지는 순서대로 이어 붙인다', () => {
+    const r = combineSubmission('', [file('a', '초청장.pdf', '초청 문구'), file('b', '구글폼 캡처.png', '', 2), file('c', '스캔.pdf', '', 1)]);
+    expect(r.text).toBe('[첨부 1: 초청장.pdf]\n초청 문구\n\n[첨부 2: 구글폼 캡처.png — 이미지 2장]\n\n[첨부 3: 스캔.pdf — 이미지 1장]');
+    expect(r.images.map((i) => i.data)).toEqual(['b-0', 'b-1', 'c-0']);
+    expect(r.hasContent).toBe(true);
+  });
+
+  it('직접 입력한 글도 파일이 2개 이상이면 이름표로 구분한다', () => {
+    const r = combineSubmission('설명입니다', [file('a', 'a.txt', 'A'), file('b', 'b.txt', 'B')]);
+    expect(r.text.startsWith('[직접 입력한 내용]\n설명입니다\n\n[첨부 1: a.txt]')).toBe(true);
+  });
+
+  it('이름표만 있고 내용이 없으면 내용 없음으로 본다', () => {
+    expect(combineSubmission('', [file('a', 'a.txt', ' '), file('b', 'b.txt', '')]).hasContent).toBe(false);
+  });
+
+  it('파일 이름의 줄바꿈과 긴 이름을 정리한다', () => {
+    const r = combineSubmission('', [file('a', '가\n나'.padEnd(200, '다'), 'X'), file('b', 'b.txt', 'Y')]);
+    expect(r.text.split('\n')[0].length).toBeLessThanOrEqual('[첨부 1: ]'.length + 80);
+    expect(r.text.split('\n')[0]).not.toContain('\r');
+  });
+
+  it('글자 수 상한을 넘으면 자르고 알린다', () => {
+    const r = combineSubmission('가'.repeat(MAX_TEXT_CHARS), [file('a', 'a.txt', '나'.repeat(100)), file('b', 'b.txt', '다')]);
+    expect(r.text).toHaveLength(MAX_TEXT_CHARS);
+    expect(r.truncated).toBe(true);
+    expect(combineSubmission('짧은 글', []).truncated).toBe(false);
   });
 });

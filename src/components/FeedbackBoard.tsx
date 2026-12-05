@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useDropzone } from 'react-dropzone';
 import { Bot, ChevronDown, FileText, FileUp, Loader2, LogOut, Paperclip, RefreshCw, RotateCcw, Send, X } from 'lucide-react';
-import type { FeedbackResult, HistoryItem, PreparedImage, PublicAssignment, StudentInfo } from '../types';
+import type { FeedbackResult, HistoryItem, PublicAssignment, StudentInfo } from '../types';
 import { ApiError, callGas, errorMessage } from '../lib/api';
 import { sendWithRecovery } from '../lib/recover';
-import { ACCEPT, MAX_TEXT_CHARS, prepareFile, unsupportedMessage, type PreparedFile } from '../lib/files';
+import { ACCEPT, MAX_FILES, MAX_TEXT_CHARS, MAX_TOTAL_IMAGES, combineSubmission, prepareFile, unsupportedMessage, type AttachedFile } from '../lib/files';
 import { totalScore } from '../lib/rubric';
 import { Notice, btnAccentSm, btnGhostSm, btnIcon, btnIconDangerSm, btnIconSm, btnPrimary, inputCls } from './ui';
 import ResultCard from './ResultCard';
@@ -31,7 +31,7 @@ interface FeedbackResponse {
 export default function FeedbackBoard({ student, siteTitle, assignments, usage, maxAttempts, onAttempt, history, onHistoryChange, onRefreshAssignments, onLogout }: Props) {
   const [assignmentId, setAssignmentId] = useState('');
   const [inputText, setInputText] = useState('');
-  const [file, setFile] = useState<{ name: string; prepared: PreparedFile } | null>(null);
+  const [files, setFiles] = useState<AttachedFile[]>([]);
   const [fileError, setFileError] = useState('');
   const [fileLoading, setFileLoading] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -41,6 +41,9 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
   const scrollRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef(history);
   historyRef.current = history;
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const attachChain = useRef<Promise<void>>(Promise.resolve());
 
   const selected = assignments.find((a) => a.id === assignmentId);
   const usedOf = (id: string) => usage[id] ?? 0;
@@ -62,21 +65,47 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
     }
   }, [history, isLoading]);
 
-  const attach = useCallback(async (f: File) => {
+  /** 파일을 하나씩 읽어 첨부 목록에 더합니다. 개수·이미지 수 상한을 넘거나 읽지 못한 파일은 이유를 알리고 건너뜁니다. */
+  const attachMany = useCallback(async (list: File[]) => {
     setFileError('');
     setFileLoading(true);
+    const problems: string[] = [];
     try {
-      setFile({ name: f.name, prepared: await prepareFile(f) });
-    } catch (e) {
-      setFile(null);
-      setFileError(errorMessage(e));
+      let current = filesRef.current;
+      for (const f of list) {
+        if (current.length >= MAX_FILES) {
+          problems.push(`파일은 ${MAX_FILES}개까지 첨부할 수 있어서 "${f.name}"부터는 추가하지 못했습니다.`);
+          break;
+        }
+        try {
+          const prepared = await prepareFile(f);
+          const imageCount = current.reduce((n, x) => n + x.prepared.images.length, 0) + prepared.images.length;
+          if (imageCount > MAX_TOTAL_IMAGES) {
+            problems.push(`"${f.name}": 이미지가 합쳐서 ${MAX_TOTAL_IMAGES}장을 넘어 추가하지 못했습니다. 다른 첨부를 빼거나 쪽수가 적은 파일로 올려주세요.`);
+            continue;
+          }
+          current = [...current, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: f.name, prepared }];
+          setFiles(current);
+        } catch (e) {
+          problems.push(`"${f.name}": ${errorMessage(e)}`);
+        }
+      }
     } finally {
+      setFileError(problems.join('\n'));
       setFileLoading(false);
     }
   }, []);
 
+  // 연달아 올려도 순서대로 하나씩 처리합니다(동시에 읽으면 개수 확인이 어긋남).
+  const attach = useCallback(
+    (list: File[]) => {
+      attachChain.current = attachChain.current.then(() => attachMany(list));
+    },
+    [attachMany],
+  );
+
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    onDrop: (accepted) => accepted[0] && attach(accepted[0]),
+    onDrop: (accepted) => accepted.length > 0 && attach(accepted),
     onDropRejected: (rejected) =>
       setFileError(
         rejected.some((r) => /\.hei[cf]$/i.test(r.file.name))
@@ -84,35 +113,38 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           : unsupportedMessage(rejected[0]?.file.name ?? ''),
       ),
     noClick: true,
-    multiple: false,
+    multiple: true,
     accept: ACCEPT,
     useFsAccessApi: false, // 브라우저 기본 파일 선택창 사용 (아이폰·안드로이드·PC에서 동일하게 동작)
   });
 
   const handlePaste = (e: React.ClipboardEvent) => {
+    const pasted: File[] = [];
     for (const item of Array.from(e.clipboardData.items)) {
       if (item.type.startsWith('image/')) {
         const blob = item.getAsFile();
-        if (blob) attach(new File([blob], '붙여넣은 이미지.png', { type: blob.type }));
+        if (blob) pasted.push(new File([blob], `붙여넣은 이미지${pasted.length ? ` ${pasted.length + 1}` : ''}.png`, { type: blob.type }));
       }
     }
+    if (pasted.length > 0) attach(pasted);
   };
+
+  const combined = combineSubmission(inputText, files);
 
   const push = (items: HistoryItem[]) => onHistoryChange([...historyRef.current, ...items]);
 
   const submit = async () => {
     if (isLoading || fileLoading || !selected || exhausted) return;
-    const typed = inputText.trim();
-    const extracted = file?.prepared.text ?? '';
-    const images: PreparedImage[] = file?.prepared.images ?? [];
-    const text = [typed, extracted].filter(Boolean).join('\n\n').slice(0, MAX_TEXT_CHARS);
+    const { text, images, hasContent } = combined;
 
-    if (text.length < 10 && images.length === 0) {
+    if (!hasContent || (text.length < 10 && images.length === 0)) {
       push([{ id: `${Date.now()}`, type: 'error', timestamp: new Date().toISOString(), text: '문서 내용을 확인할 수 없습니다. 텍스트를 직접 붙여넣거나 PDF·이미지 파일을 첨부해주세요.' }]);
       return;
     }
 
-    const preview = [typed || extracted, file ? `[첨부 파일: ${file.name}]` : ''].filter(Boolean).join('\n\n');
+    const typed = inputText.trim();
+    const extracted = files.map((f) => f.prepared.text.trim()).find(Boolean) ?? '';
+    const preview = [typed || extracted, ...files.map((f) => `[첨부 파일: ${f.name}]`)].filter(Boolean).join('\n\n');
     const userItem: HistoryItem = {
       id: `${Date.now()}`,
       type: 'user',
@@ -134,7 +166,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
       });
       push([{ id: `${Date.now()}-ai`, type: 'ai', timestamp: new Date().toISOString(), text: '', result: res.result, attempt: res.attempt }]);
       onAttempt(selected.id, res.attempt);
-      setFile(null);
+      setFiles([]);
     } catch (e) {
       const lost = e instanceof ApiError && ['NETWORK', 'BAD_RESPONSE', 'IN_PROGRESS'].includes(e.code);
       push([{
@@ -181,7 +213,7 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
     }
   };
 
-  const canSubmit = !!selected && !exhausted && (inputText.trim().length > 0 || !!file) && !isLoading && !fileLoading;
+  const canSubmit = !!selected && !exhausted && (inputText.trim().length > 0 || files.length > 0) && !isLoading && !fileLoading;
 
   return (
     <div className="max-w-6xl mx-auto min-h-dvh lg:h-dvh flex flex-col bg-white" {...getRootProps()}>
@@ -251,6 +283,10 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
             </div>
           )}
 
+          {selected?.studentNotice && (
+            <div className="mt-3"><Notice tone="info">{selected.studentNotice}</Notice></div>
+          )}
+
           {selected && (
             <div className="mt-3 rounded-xl border border-slate-200 bg-gray-50/60">
               <button onClick={() => setShowRubric((v) => !v)} className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-gray-600">
@@ -280,14 +316,14 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
           <div className="flex items-center justify-between mt-5 mb-2">
             <p className="text-xs font-bold text-gray-500 tracking-wider">2. 문서 입력</p>
             <button type="button" onClick={open} className={btnAccentSm}>
-              <Paperclip className="w-3 h-3" /> 파일 첨부 (PDF·이미지·TXT)
+              <Paperclip className="w-3 h-3" /> 파일 첨부 (여러 개 가능)
             </button>
           </div>
           <textarea
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onPaste={handlePaste}
-            placeholder="작성한 문서를 붙여넣거나 직접 입력하세요. PDF·이미지·텍스트 파일은 첨부하거나 드래그해서 올릴 수 있습니다."
+            placeholder={`작성한 문서를 붙여넣거나 직접 입력하세요. PDF·이미지·텍스트 파일은 첨부하거나 드래그해서 올릴 수 있고, 최대 ${MAX_FILES}개까지 함께 올릴 수 있습니다.`}
             className={`${inputCls} min-h-[180px] flex-1 resize-none leading-relaxed`}
           />
 
@@ -299,15 +335,21 @@ export default function FeedbackBoard({ student, siteTitle, assignments, usage, 
             <div className="mt-3 flex items-center gap-2 text-xs text-gray-500"><Loader2 className="w-4 h-4 animate-spin" /> 파일을 읽는 중...</div>
           )}
           {fileError && <div className="mt-3"><Notice tone="error">{fileError}</Notice></div>}
-          {file && (
-            <div className="mt-3 p-3 bg-blue-50/60 border border-blue-100 rounded-xl flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-700 truncate">{file.name}</p>
-                <p className="text-[11px] text-gray-400">{file.prepared.note}</p>
-              </div>
-              <button onClick={() => setFile(null)} className={btnIconDangerSm} title="첨부 제거">
-                <X className="w-4 h-4" />
-              </button>
+          {files.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {files.map((f) => (
+                <div key={f.id} className="p-3 bg-blue-50/60 border border-blue-100 rounded-xl flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-gray-700 truncate">{f.name}</p>
+                    <p className="text-[11px] text-gray-400">{f.prepared.note}</p>
+                  </div>
+                  <button onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} className={btnIconDangerSm} title="첨부 제거">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              {files.length > 1 && <p className="text-[11px] text-gray-400">첨부 {files.length}/{MAX_FILES}개 · 모두 한 번에 AI에게 보냅니다. (횟수는 1회만 사용)</p>}
+              {combined.truncated && <Notice tone="warn">글자 수가 많아 합친 내용 중 뒤쪽 일부(전체 {MAX_TEXT_CHARS.toLocaleString()}자 초과분)는 잘려서 보내집니다.</Notice>}
             </div>
           )}
 
