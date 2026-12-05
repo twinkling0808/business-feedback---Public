@@ -41,7 +41,7 @@ export async function buildTemplate(): Promise<ArrayBuffer> {
     '2. [루브릭] 시트에 평가 항목을 한 줄에 하나씩 적습니다. (평가항목·배점은 필수, 나머지는 선택)',
     '3. 우수/양호/보통/미흡 칸에는 그 수준이 되려면 어떤 모습이어야 하는지 구체적으로 적을수록 채점이 일관됩니다.',
     '4. 항목 수에는 제한이 없습니다. 줄을 추가해서 쓰세요. 배점은 소수도 가능하며(예: 2.5), 항목 배점의 합이 만점이 됩니다.',
-    '5. "학생에게 공개"를 N으로 하면 학생에게는 항목 이름·배점만 보이고 세부 기준은 AI만 참고합니다. 비워 두면 Y입니다.',
+    '5. 세부 기준은 기본이 비공개입니다. "학생에게 공개" 칸이 비어 있거나 N이면 학생에게는 항목 이름·배점만 보이고 세부 기준은 AI만 참고합니다. 학생에게도 보여 주려면 Y라고 적으세요.',
     `6. "${EXAMPLE_PREFIX}"로 시작하는 줄은 예시이므로 가져올 때 자동으로 무시됩니다. 지우고 쓰셔도 됩니다.`,
   ].forEach((line, i) => {
     const row = guide.getRow(i + 1);
@@ -83,7 +83,7 @@ export async function buildTemplate(): Promise<ArrayBuffer> {
   [
     `${EXAMPLE_PREFIX} 논리적 구성`, 20, '주장과 근거가 일관되게 이어지는가',
     '주장·근거·결론이 분명하고 단락 간 연결이 매끄럽다.', '대체로 논리적이나 일부 연결이 약하다.',
-    '주장은 있으나 근거가 부족하다.', '주장과 근거를 구분하기 어렵다.', '근거 없이 결론만 쓴 경우 최대 8점', 'Y',
+    '주장은 있으나 근거가 부족하다.', '주장과 근거를 구분하기 어렵다.', '근거 없이 결론만 쓴 경우 최대 8점', 'N',
   ].forEach((v, i) => {
     const cell = example.getCell(i + 1);
     cell.value = v as string | number;
@@ -207,7 +207,8 @@ export async function parseRubricBuffer(buffer: ArrayBuffer): Promise<ParsedRubr
       description: descCol ? cellText(row.getCell(descCol).value) : '',
       levels: levels.length ? levels : DEFAULT_LEVEL_LABELS.map((label) => ({ label, description: '' })),
       penalty: penaltyCol ? cellText(row.getCell(penaltyCol).value) : '',
-      visibleToStudent: !['N', 'NO', '아니오', '비공개'].includes(visibleRaw),
+      // 비워 두거나 알아볼 수 없는 값이면 비공개 (실수로 세부 기준이 학생에게 보이지 않게)
+      visibleToStudent: ['Y', 'YES', '예', '공개', 'O'].includes(visibleRaw),
     });
   }
 
