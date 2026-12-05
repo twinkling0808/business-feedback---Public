@@ -51,8 +51,32 @@ var DEFAULT_SETTINGS = {
   storeMode: 'full', // full: 원문·피드백까지 저장 | scores: 점수·이용 기록만 저장
   temperature: 0,
   maxTokens: 16000,
-  creditFloor: 3000 // 교수자 키의 남은 크레딧이 이 값 이하이면 학생 본인 키를 요구 (0 = 사용 안 함)
+  creditFloor: 3000, // 교수자 키의 남은 크레딧이 이 값 이하이면 학생 본인 키를 요구 (0 = 사용 안 함)
+  closed: false, // true 이면 학생의 입장·피드백 요청을 막음 (교수자 화면·일괄 채점은 그대로)
+  closeAt: '', // 이 시각(ISO 8601) 이후에는 자동으로 닫힘 ('' = 사용 안 함)
+  closedMessage: '' // 닫혔을 때 학생에게 보일 안내 ('' = 기본 문구)
 };
+
+var DEFAULT_CLOSED_MESSAGE = '과제 피드백 기간이 끝났습니다.';
+
+/** 사이트가 닫혀 있는지. 수동 스위치 또는 마감 일시가 지난 경우 닫힘. */
+function siteClosed_(s) {
+  if (s.closed === true) return true;
+  if (s.closeAt) {
+    var t = new Date(s.closeAt).getTime();
+    if (isFinite(t) && Date.now() >= t) return true;
+  }
+  return false;
+}
+
+function closedMessage_(s) {
+  return String(s.closedMessage || '').trim() || DEFAULT_CLOSED_MESSAGE;
+}
+
+/** 학생의 새 요청(입장·과제 목록·피드백)은 닫혀 있으면 막습니다. 이미 시작된 채점은 끝까지 처리됩니다. */
+function requireOpen_(s) {
+  if (siteClosed_(s)) fail_('SITE_CLOSED', closedMessage_(s));
+}
 
 var STRICT_TEXT = {
   1: '매우 관대: 명백하고 중대한 결함만 감점합니다.',
@@ -147,12 +171,16 @@ var HANDLERS = {
 function handlePublicInfo_() {
   var s = getSettings_();
   var low = creditLow_(s, false);
-  return { ok: true, keyMode: low ? 'student' : s.keyMode, creditLow: low, siteTitle: s.siteTitle, maxAttempts: s.maxAttempts, storeMode: s.storeMode };
+  return {
+    ok: true, keyMode: low ? 'student' : s.keyMode, creditLow: low, siteTitle: s.siteTitle, maxAttempts: s.maxAttempts, storeMode: s.storeMode,
+    closed: siteClosed_(s), closedMessage: siteClosed_(s) ? closedMessage_(s) : '', closeAt: s.closed === true ? '' : String(s.closeAt || '')
+  };
 }
 
 function handleLogin_(req) {
   requireStudent_(req);
   var s = getSettings_();
+  requireOpen_(s);
   checkStudentIdentity_(req);
   var own = cleanKey_(req.apiKey);
   var low = creditLow_(s, false);
@@ -166,6 +194,7 @@ function handleLogin_(req) {
 function handleAssignments_(req) {
   requireStudent_(req);
   var s = getSettings_();
+  requireOpen_(s);
   var list = /^\d{3,20}$/.test(String(req.studentId || '')) ? studentAssignments_(String(req.studentId), s) : { assignments: activeAssignments_(), usage: {} };
   return { ok: true, maxAttempts: s.maxAttempts, assignments: list.assignments, usage: list.usage };
 }
@@ -182,6 +211,7 @@ function handleFeedback_(req) {
   requireStudent_(req);
   checkStudentIdentity_(req);
   var settings = getSettings_();
+  requireOpen_(settings);
   var a = findAssignment_(String(req.assignmentId || ''));
   if (!a || !a.active) fail_('NO_ASSIGNMENT', '선택한 과제를 찾을 수 없거나 현재 제출할 수 없습니다.');
 
@@ -863,8 +893,18 @@ function sanitizeSettings_(s) {
     storeMode: s.storeMode === 'scores' ? 'scores' : 'full',
     temperature: temp,
     maxTokens: intIn_(s.maxTokens, 1000, 64000, 16000),
-    creditFloor: intIn_(s.creditFloor, 0, 1000000, DEFAULT_SETTINGS.creditFloor)
+    creditFloor: intIn_(s.creditFloor, 0, 1000000, DEFAULT_SETTINGS.creditFloor),
+    closed: s.closed === true,
+    closeAt: cleanCloseAt_(s.closeAt),
+    closedMessage: clip_(s.closedMessage, 300).trim()
   };
+}
+
+/** 마감 일시: 읽을 수 있는 날짜면 ISO 8601(UTC) 문자열로, 아니면 빈 문자열(사용 안 함) */
+function cleanCloseAt_(v) {
+  if (!v) return '';
+  var t = new Date(String(v)).getTime();
+  return isFinite(t) ? new Date(t).toISOString() : '';
 }
 
 /** 소수점 둘째 자리까지 반올림 (0.1 + 0.2 같은 부동소수점 오차 방지) */

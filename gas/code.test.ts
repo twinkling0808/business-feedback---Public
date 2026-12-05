@@ -198,6 +198,62 @@ describe('GAS 백엔드', () => {
     });
   });
 
+  describe('사이트 닫기 (스위치·마감 일시)', () => {
+    const save = (settings: Record<string, unknown>) => env.post({ action: 'adminSaveSettings', ...admin, settings });
+    const submit = (a: string) => env.post({ action: 'feedback', ...student, assignmentId: a, text: '충분히 긴 제출 문서입니다.' });
+    const goodReply = () => llm({ unreadable: false, overall: '좋음', strengths: [], improvements: [], criteria: [{ id: 'c1', score: 10, comment: '' }, { id: 'c2', score: 10, comment: '' }] });
+
+    it('기본은 열려 있고, 스위치를 켜면 입장·과제 목록·피드백 요청이 모두 막히며 안내 문구가 나온다', async () => {
+      const a = await saveRubric();
+      expect(env.post({ action: 'publicInfo' })).toMatchObject({ closed: false, closedMessage: '' });
+      save({ closed: true });
+      expect(env.post({ action: 'publicInfo' })).toMatchObject({ closed: true, closedMessage: '과제 피드백 기간이 끝났습니다.' });
+      for (const res of [env.post({ action: 'login', ...student }), env.post({ action: 'assignments', ...student }), submit(a.id)]) {
+        expect(res).toMatchObject({ ok: false, code: 'SITE_CLOSED', message: '과제 피드백 기간이 끝났습니다.' });
+      }
+      expect(env.calls).toHaveLength(0); // AI 호출 없음
+    });
+
+    it('교수자가 정한 안내 문구를 보여 주고, 다시 열면 원래대로 동작한다', async () => {
+      const a = await saveRubric();
+      save({ closed: true, closedMessage: '  학기가 끝나 닫았습니다.  ' });
+      expect(env.post({ action: 'login', ...student })).toMatchObject({ code: 'SITE_CLOSED', message: '학기가 끝나 닫았습니다.' });
+      save({ closed: false });
+      expect(env.post({ action: 'login', ...student })).toMatchObject({ ok: true });
+      env.reply(200, goodReply());
+      expect(submit(a.id).ok).toBe(true);
+    });
+
+    it('수강 코드가 틀린 요청은 닫혀 있어도 코드 오류로 먼저 거부한다 (닫힘 여부를 알려 주지 않음)', () => {
+      save({ closed: true });
+      expect(env.post({ action: 'login', ...student, accessCode: 'wrong' })).toMatchObject({ code: 'BAD_CODE' });
+    });
+
+    it('마감 일시가 지나면 자동으로 닫히고, 아직 오지 않았으면 열려 있으며 마감 시각을 알려 준다', () => {
+      save({ closeAt: '2000-01-01T00:00:00Z' });
+      expect(env.post({ action: 'login', ...student })).toMatchObject({ code: 'SITE_CLOSED' });
+      expect(env.post({ action: 'publicInfo' })).toMatchObject({ closed: true });
+      save({ closeAt: '2999-01-01T00:00:00Z' });
+      expect(env.post({ action: 'login', ...student }).ok).toBe(true);
+      expect(env.post({ action: 'publicInfo' })).toMatchObject({ closed: false, closeAt: '2999-01-01T00:00:00.000Z' });
+    });
+
+    it('읽을 수 없는 마감 일시는 사용하지 않는 것으로 저장하고, 마감 일시를 지울 수 있다', () => {
+      expect(save({ closeAt: '아무 날짜' }).settings.closeAt).toBe('');
+      expect(save({ closeAt: '2999-01-01T00:00:00Z' }).settings.closeAt).toBe('2999-01-01T00:00:00.000Z');
+      expect(save({ closeAt: '' }).settings.closeAt).toBe('');
+    });
+
+    it('닫혀 있어도 교수자 화면·일괄 채점·저장된 결과 불러오기는 동작한다', async () => {
+      const a = await saveRubric();
+      save({ closed: true });
+      expect(env.post({ action: 'adminLogin', ...admin }).ok).toBe(true);
+      expect(env.post({ action: 'lastResult', ...student, assignmentId: a.id, requestId: 'req-12345678' })).toMatchObject({ ok: true, found: false });
+      env.reply(200, goodReply());
+      expect(env.post({ action: 'adminGrade', ...admin, assignmentId: a.id, studentId: '20240001', studentName: '김가나', text: '충분히 긴 제출 문서입니다.', label: 'a.txt' }).ok).toBe(true);
+    });
+  });
+
   describe('과제 순서 바꾸기 (adminMoveAssignment)', () => {
     async function three() {
       const a = await saveRubric({ name: '가 과제' });
