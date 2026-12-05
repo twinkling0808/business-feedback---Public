@@ -119,6 +119,7 @@ function seed(fn: DoPost) {
       description: '3쪽 분량의 보고서를 한 쪽으로 요약하세요.',
       active: true,
       specialInstruction: '핵심 수치가 빠졌는지 확인하세요.',
+      studentNotice: '글을 붙여넣거나, 보고서 PDF와 참고 자료 캡처를 함께 첨부해도 됩니다. (파일은 최대 5개)',
       criteria: [
         { id: 'r1', name: '핵심 포함', maxScore: 50, description: '', levels: [], penalty: '', visibleToStudent: true },
         { id: 'r2', name: '간결성', maxScore: 30, description: '', levels: [], penalty: '', visibleToStudent: true },

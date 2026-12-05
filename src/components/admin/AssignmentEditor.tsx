@@ -141,6 +141,9 @@ export default function AssignmentEditor({ call, initial, onCancel, onSaved }: P
         <Field label="과제 설명 (학생에게 보임)">
           <textarea className={`${inputCls} h-20 resize-none`} value={a.description} onChange={(e) => setA({ ...a, description: e.target.value })} />
         </Field>
+        <Field label="학생에게 보여 줄 안내 (선택)" hint="학생이 이 과제를 고르면 입력칸 위에 눈에 띄게 나타납니다. 예: ‘구글폼 화면 캡처와 초청장 PDF를 함께 첨부해서 피드백을 받으세요.’ AI 프롬프트에는 들어가지 않습니다. (500자까지)">
+          <textarea className={`${inputCls} h-20 resize-none`} maxLength={500} value={a.studentNotice ?? ''} onChange={(e) => setA({ ...a, studentNotice: e.target.value })} />
+        </Field>
         <Field label="이 과제 전용 AI 지시사항" hint="예: 서론·본론·결론 구조를 특히 엄격히 보세요. 공통 지시사항은 [페르소나·AI 설정]에서 입력합니다.">
           <textarea className={`${inputCls} h-20 resize-none`} value={a.specialInstruction} onChange={(e) => setA({ ...a, specialInstruction: e.target.value })} />
         </Field>
