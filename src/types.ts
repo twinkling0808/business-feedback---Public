@@ -76,6 +76,12 @@ export interface Settings {
   maxTokens: number;
   /** 교수자 키의 남은 크레딧이 이 값 이하이면 학생 본인 키를 요구 (0 = 사용 안 함) */
   creditFloor: number;
+  /** true 이면 학생의 입장·피드백 요청을 막음 (교수자 화면·일괄 채점은 그대로) */
+  closed: boolean;
+  /** 이 시각(ISO 8601) 이후에는 자동으로 닫힘 ('' = 사용 안 함) */
+  closeAt: string;
+  /** 닫혔을 때 학생에게 보일 안내 ('' = 기본 문구) */
+  closedMessage: string;
 }
 
 export interface SecretsInfo {

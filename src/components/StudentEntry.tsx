@@ -5,6 +5,7 @@ import { callGas, errorMessage } from '../lib/api';
 import { HAS_BACKEND } from '../config';
 import { Field, Notice, btnGhost, btnPrimary, inputCls } from './ui';
 import KeyGuide, { PLATFORM_NAME } from './KeyGuide';
+import { formatClose } from '../lib/closing';
 
 interface Props {
   onStart: (info: StudentInfo, data: LoginData) => void;
@@ -21,18 +22,22 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
   const [siteTitle, setSiteTitle] = useState('AI 과제 피드백');
   const [storeMode, setStoreMode] = useState<StoreMode>('full');
   const [maxAttempts, setMaxAttempts] = useState(2);
+  const [closedNotice, setClosedNotice] = useState('');
+  const [closeAt, setCloseAt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!HAS_BACKEND) return;
-    callGas<{ keyMode: KeyMode; creditLow?: boolean; siteTitle: string; storeMode: StoreMode; maxAttempts: number }>({ action: 'publicInfo' })
+    callGas<{ keyMode: KeyMode; creditLow?: boolean; siteTitle: string; storeMode: StoreMode; maxAttempts: number; closed?: boolean; closedMessage?: string; closeAt?: string }>({ action: 'publicInfo' })
       .then((d) => {
         setKeyMode(d.keyMode);
         setCreditLow(d.creditLow === true);
         setSiteTitle(d.siteTitle);
         setStoreMode(d.storeMode);
         setMaxAttempts(d.maxAttempts);
+        setClosedNotice(d.closed ? d.closedMessage || '과제 피드백 기간이 끝났습니다.' : '');
+        setCloseAt(d.closed ? '' : d.closeAt || '');
       })
       .catch(() => { /* 기본값 유지: 로그인 시 다시 확인됩니다 */ });
   }, []);
@@ -43,7 +48,7 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
     /^\d{3,20}$/.test(studentId) && studentName.trim() !== '' && accessCode.trim() !== '' && (!needsKey || apiKey.trim() !== '');
 
   const submit = async () => {
-    if (!isValid || loading) return;
+    if (!isValid || loading || closedNotice) return;
     setLoading(true);
     setError('');
     try {
@@ -56,7 +61,9 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
       const data = await callGas<LoginData>({ action: 'login', ...info });
       onStart(info, data);
     } catch (e) {
-      setError(errorMessage(e));
+      const code = (e as { code?: string } | null)?.code;
+      if (code === 'SITE_CLOSED') setClosedNotice(errorMessage(e));
+      else setError(errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -74,6 +81,17 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
           {maxAttempts > 0 ? <><br />과제당 최대 {maxAttempts}회까지 받을 수 있습니다.</> : null}
         </p>
       </div>
+
+      {closedNotice && (
+        <div className="mb-6">
+          <Notice tone="warn">{closedNotice}</Notice>
+        </div>
+      )}
+      {!closedNotice && closeAt && formatClose(closeAt) && (
+        <div className="mb-6">
+          <Notice tone="info">이용 마감: {formatClose(closeAt)}</Notice>
+        </div>
+      )}
 
       {!HAS_BACKEND && (
         <div className="mb-6">
@@ -161,7 +179,7 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
 
         {error && <Notice tone="error">{error}</Notice>}
 
-        <button type="submit" disabled={!isValid || loading || !HAS_BACKEND} className={`${btnPrimary} w-full py-3.5 text-base`}>
+        <button type="submit" disabled={!isValid || loading || !HAS_BACKEND || !!closedNotice} className={`${btnPrimary} w-full py-3.5 text-base`}>
           {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : null}
           {loading ? '확인 중...' : '시작하기'}
         </button>

@@ -3,6 +3,7 @@ import { Loader2, Save, SearchCheck } from 'lucide-react';
 import type { KeyMode, SecretsInfo, Settings } from '../../types';
 import { errorMessage } from '../../lib/api';
 import { formatCredit, formatRenewal, parseCredits } from '../../lib/credits';
+import { formatClose, isoToLocalInput, localInputToIso, siteState } from '../../lib/closing';
 import { Field, Notice, btnDanger, btnGhost, btnPrimary, inputCls } from '../ui';
 import type { AdminCall } from './AdminView';
 
@@ -25,6 +26,9 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
   const [keyMode, setKeyMode] = useState<KeyMode>(settings.keyMode);
   const [apiKey, setApiKey] = useState('');
   const [creditFloor, setCreditFloor] = useState(String(settings.creditFloor));
+  const [closed, setClosed] = useState(settings.closed);
+  const [closeLocal, setCloseLocal] = useState(isoToLocalInput(settings.closeAt));
+  const [closedMessage, setClosedMessage] = useState(settings.closedMessage);
   const [accessCode, setAccessCode] = useState(secrets.accessCode);
   const [newPw, setNewPw] = useState('');
   const [busy, setBusy] = useState('');
@@ -59,6 +63,17 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
       return floorNum > 0 ? `교수자 크레딧이 ${formatCredit(floorNum)} 이하이면 학생 본인 키를 요구하도록 저장했습니다.` : '크레딧 기준 전환을 껐습니다.';
     });
 
+  const closeAtIso = localInputToIso(closeLocal);
+  const closeDirty = closed !== settings.closed || closeAtIso !== settings.closeAt || closedMessage.trim() !== settings.closedMessage;
+  const state = siteState(settings);
+  const saveClose = () =>
+    run('close', async () => {
+      const res = await call<{ settings: Settings }>({ action: 'adminSaveSettings', settings: { ...settings, closed, closeAt: closeAtIso, closedMessage: closedMessage.trim() } });
+      onSettingsSaved(res.settings);
+      const next = siteState(res.settings);
+      return next === 'manual' ? '사이트를 닫았습니다. 학생은 입장할 수 없습니다.' : next === 'deadline' ? '마감 일시가 이미 지나 닫혀 있습니다. 열려면 마감 일시를 지우거나 미래로 바꾸세요.' : next === 'scheduled' ? `저장했습니다. ${formatClose(res.settings.closeAt)}에 자동으로 닫힙니다.` : '사이트를 열었습니다.';
+    });
+
   const saveSecrets = (payload: Record<string, unknown>, done: string, name: string) =>
     run(name, async () => {
       const res = await call<{ secrets: SecretsInfo }>({ action: 'adminSaveSecrets', ...payload });
@@ -86,6 +101,38 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
   return (
     <div className="space-y-5 max-w-3xl">
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h3 className="font-bold text-[#1a3a6b]">사이트 열기·닫기</h3>
+        <Notice tone={state === 'open' || state === 'scheduled' ? 'ok' : 'warn'}>
+          {state === 'open' && '지금 열려 있습니다. 학생이 입장해서 피드백을 받을 수 있습니다.'}
+          {state === 'scheduled' && `지금 열려 있습니다. ${formatClose(settings.closeAt)}에 자동으로 닫힙니다.`}
+          {state === 'manual' && '지금 닫혀 있습니다. 학생은 입장도 피드백 요청도 할 수 없습니다.'}
+          {state === 'deadline' && `마감 일시(${formatClose(settings.closeAt)})가 지나 자동으로 닫혀 있습니다. 다시 열려면 마감 일시를 지우거나 이후 시각으로 바꿔 저장하세요.`}
+        </Notice>
+        <p className="text-sm text-gray-600 leading-relaxed">
+          닫혀 있어도 교수자 화면·일괄 채점은 그대로 쓸 수 있고, 과제·순서·기록은 바뀌지 않습니다. 이미 채점이 시작된 요청은 끝까지 처리됩니다.
+        </p>
+        <label className={`flex gap-3 p-3 rounded-xl border cursor-pointer ${closed ? 'border-[#1a3a6b] bg-blue-50 ring-1 ring-[#1a3a6b]/30' : 'border-slate-300 bg-white hover:border-[#1a3a6b]'}`}>
+          <input type="checkbox" className="mt-1" checked={closed} onChange={(e) => setClosed(e.target.checked)} />
+          <span>
+            <span className="block text-sm font-bold text-gray-800">지금 닫기</span>
+            <span className="block text-xs text-gray-500 mt-0.5">체크하고 저장하면 바로 닫힙니다. 체크를 풀고 저장하면 다시 열립니다.</span>
+          </span>
+        </label>
+        <Field label="마감 일시 (선택)" hint="이 시각이 지나면 자동으로 닫힙니다. 이 기기의 시간대 기준입니다. 비워 두면 사용하지 않습니다.">
+          <div className="flex flex-wrap items-center gap-2">
+            <input className={`${inputCls} max-w-xs`} type="datetime-local" value={closeLocal} onChange={(e) => setCloseLocal(e.target.value)} />
+            {closeLocal && <button type="button" onClick={() => setCloseLocal('')} className={btnGhost}>지우기</button>}
+          </div>
+        </Field>
+        <Field label="닫혔을 때 학생에게 보일 안내 (선택)" hint="비워 두면 “과제 피드백 기간이 끝났습니다.”가 보입니다.">
+          <textarea className={`${inputCls} min-h-[72px]`} value={closedMessage} onChange={(e) => setClosedMessage(e.target.value)} maxLength={300} placeholder="예: 이번 학기 과제 피드백이 종료되었습니다. 수고하셨습니다." />
+        </Field>
+        <button onClick={saveClose} disabled={!closeDirty || busy === 'close'} className={btnPrimary}>
+          {busy === 'close' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} 저장
+        </button>
+      </section>
 
       <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="font-bold text-[#1a3a6b]">마인드로직 API 키 사용 방식</h3>
