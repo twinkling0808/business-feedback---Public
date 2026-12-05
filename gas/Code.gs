@@ -50,7 +50,8 @@ var DEFAULT_SETTINGS = {
   maxAttempts: 2, // 과제당 학생별 피드백 횟수 (0 = 제한 없음)
   storeMode: 'full', // full: 원문·피드백까지 저장 | scores: 점수·이용 기록만 저장
   temperature: 0,
-  maxTokens: 16000
+  maxTokens: 16000,
+  creditFloor: 3000 // 교수자 키의 남은 크레딧이 이 값 이하이면 학생 본인 키를 요구 (0 = 사용 안 함)
 };
 
 var STRICT_TEXT = {
@@ -144,7 +145,8 @@ var HANDLERS = {
 
 function handlePublicInfo_() {
   var s = getSettings_();
-  return { ok: true, keyMode: s.keyMode, siteTitle: s.siteTitle, maxAttempts: s.maxAttempts, storeMode: s.storeMode };
+  var low = creditLow_(s, false);
+  return { ok: true, keyMode: low ? 'student' : s.keyMode, creditLow: low, siteTitle: s.siteTitle, maxAttempts: s.maxAttempts, storeMode: s.storeMode };
 }
 
 function handleLogin_(req) {
@@ -152,10 +154,12 @@ function handleLogin_(req) {
   var s = getSettings_();
   checkStudentIdentity_(req);
   var own = cleanKey_(req.apiKey);
-  if (s.keyMode === 'student' && !own) fail_('KEY_REQUIRED', '본인의 마인드로직 API 키를 입력해주세요.');
-  if (own && s.keyMode !== 'professor') gatewayGet_(own, '/models/'); // 키 유효성 확인
+  var low = creditLow_(s, false);
+  var mode = low ? 'student' : s.keyMode;
+  if (mode === 'student' && !own) fail_('KEY_REQUIRED', '본인의 마인드로직 API 키를 입력해주세요.');
+  if (own && mode !== 'professor') gatewayGet_(own, '/models/'); // 키 유효성 확인
   var list = studentAssignments_(String(req.studentId), s);
-  return { ok: true, keyMode: s.keyMode, siteTitle: s.siteTitle, maxAttempts: s.maxAttempts, storeMode: s.storeMode, assignments: list.assignments, usage: list.usage };
+  return { ok: true, keyMode: mode, creditLow: low, siteTitle: s.siteTitle, maxAttempts: s.maxAttempts, storeMode: s.storeMode, assignments: list.assignments, usage: list.usage };
 }
 
 function handleAssignments_(req) {
@@ -198,6 +202,11 @@ function handleFeedback_(req) {
     result = gradeWithModel_(settings, a, keyInfo.key, text, images);
   } catch (err) {
     endInflight_(studentId, a.id);
+    // 교수자 키의 크레딧이 채점 도중 바닥난 경우: 이후 요청은 학생 본인 키를 요구하게 하고, 이 학생에게 안내합니다.
+    if (err && err.code === 'NO_CREDIT' && keyInfo.source === 'professor' && settings.creditFloor > 0) {
+      CacheService.getScriptCache().put(CREDIT_CACHE_KEY, '0', CREDIT_CACHE_SEC);
+      fail_('NO_CREDIT', CREDIT_LOW_MESSAGE);
+    }
     throw err;
   }
   if (result.unreadable) {
@@ -411,6 +420,9 @@ function handleAdminSaveSecrets_(req) {
   var props = PropertiesService.getScriptProperties();
   if (typeof req.apiKey === 'string' && req.apiKey.trim()) props.setProperty('MINDLOGIC_API_KEY', cleanKey_(req.apiKey));
   if (req.clearApiKey === true) props.deleteProperty('MINDLOGIC_API_KEY');
+  if ((typeof req.apiKey === 'string' && req.apiKey.trim()) || req.clearApiKey === true) {
+    CacheService.getScriptCache().remove(CREDIT_CACHE_KEY); // 키가 바뀌면 잔여량을 다시 조회
+  }
   if (typeof req.accessCode === 'string' && req.accessCode.trim()) {
     var code = req.accessCode.trim();
     if (code.length < 4 || code.length > 40) fail_('BAD_INPUT', '수강 코드는 4~40자로 입력해주세요.');
@@ -433,6 +445,7 @@ function handleAdminCheckKey_(req) {
     .map(function (m) { return m.id; });
   var credits = null;
   try { credits = gatewayGet_(key, '/credits/'); } catch (e) { credits = null; }
+  if (!cleanKey_(req.apiKey)) rememberCredit_(creditRemaining_(credits)); // 저장된 키를 확인한 경우 잔여량 기억을 새로 고침
   return { ok: true, models: ids, credits: credits };
 }
 
@@ -501,10 +514,46 @@ function countAttempts_(a, studentId) {
   return n;
 }
 
+var CREDIT_CACHE_KEY = 'credit_remaining';
+var CREDIT_CACHE_SEC = 300;
+var CREDIT_LOW_MESSAGE = '이 사이트의 공용 이용 한도가 소진되어, 지금은 본인의 마인드로직 API 키가 필요합니다. 로그아웃한 뒤 처음 화면에서 본인의 API 키를 입력하고 다시 시작해주세요.';
+
+/** 마인드로직 /credits/ 응답에서 남은 크레딧(total.remaining)을 읽습니다. 읽을 수 없으면 null */
+function creditRemaining_(credits) {
+  var r = credits && credits.total ? credits.total.remaining : null;
+  return typeof r === 'number' && isFinite(r) ? r : null;
+}
+
+function rememberCredit_(remaining) {
+  CacheService.getScriptCache().put(CREDIT_CACHE_KEY, remaining === null ? 'x' : String(remaining), remaining === null ? 60 : CREDIT_CACHE_SEC);
+}
+
+/**
+ * 교수자 키의 남은 크레딧이 기준(creditFloor) 이하인가?
+ * cachedOnly 이면 조회하지 않고 기억해 둔 값만 봅니다(채점 요청이 느려지지 않게).
+ * 조회에 실패하거나 값을 읽을 수 없으면 "부족하지 않음"으로 봅니다(일시 오류로 학생 전체에게 키를 요구하지 않기 위해).
+ */
+function creditLow_(settings, cachedOnly) {
+  if (!(settings.creditFloor > 0) || settings.keyMode === 'student') return false;
+  var cached = CacheService.getScriptCache().get(CREDIT_CACHE_KEY);
+  var remaining = null;
+  if (cached !== null) {
+    remaining = cached === 'x' ? null : Number(cached);
+  } else if (!cachedOnly) {
+    var key = prop_('MINDLOGIC_API_KEY');
+    if (key) {
+      try { remaining = creditRemaining_(gatewayGet_(key, '/credits/')); } catch (e) { remaining = null; }
+    }
+    rememberCredit_(remaining);
+  }
+  return remaining !== null && isFinite(remaining) && remaining <= settings.creditFloor;
+}
+
 function resolveKey_(settings, req) {
   var own = cleanKey_(req.apiKey);
-  if (settings.keyMode === 'student') {
-    if (!own) fail_('KEY_REQUIRED', '본인의 마인드로직 API 키를 입력해주세요.');
+  var low = creditLow_(settings, true);
+  if (settings.keyMode === 'student' || low) {
+    if (!own) fail_('KEY_REQUIRED', low ? CREDIT_LOW_MESSAGE : '본인의 마인드로직 API 키를 입력해주세요.');
     return { key: own, source: 'student' };
   }
   if (settings.keyMode === 'either' && own) return { key: own, source: 'student' };
@@ -773,7 +822,8 @@ function sanitizeSettings_(s) {
     maxAttempts: intIn_(s.maxAttempts, 0, 100, 2),
     storeMode: s.storeMode === 'scores' ? 'scores' : 'full',
     temperature: temp,
-    maxTokens: intIn_(s.maxTokens, 1000, 64000, 16000)
+    maxTokens: intIn_(s.maxTokens, 1000, 64000, 16000),
+    creditFloor: intIn_(s.creditFloor, 0, 1000000, DEFAULT_SETTINGS.creditFloor)
   };
 }
 

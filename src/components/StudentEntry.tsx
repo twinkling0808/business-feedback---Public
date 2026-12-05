@@ -16,6 +16,7 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
   const [accessCode, setAccessCode] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [keyMode, setKeyMode] = useState<KeyMode>('professor');
+  const [creditLow, setCreditLow] = useState(false);
   const [siteTitle, setSiteTitle] = useState('AI 과제 피드백');
   const [storeMode, setStoreMode] = useState<StoreMode>('full');
   const [maxAttempts, setMaxAttempts] = useState(2);
@@ -24,9 +25,10 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
 
   useEffect(() => {
     if (!HAS_BACKEND) return;
-    callGas<{ keyMode: KeyMode; siteTitle: string; storeMode: StoreMode; maxAttempts: number }>({ action: 'publicInfo' })
+    callGas<{ keyMode: KeyMode; creditLow?: boolean; siteTitle: string; storeMode: StoreMode; maxAttempts: number }>({ action: 'publicInfo' })
       .then((d) => {
         setKeyMode(d.keyMode);
+        setCreditLow(d.creditLow === true);
         setSiteTitle(d.siteTitle);
         setStoreMode(d.storeMode);
         setMaxAttempts(d.maxAttempts);
@@ -125,6 +127,12 @@ export default function StudentEntry({ onStart, onAdmin }: Props) {
             <ShieldCheck className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           </div>
         </Field>
+
+        {creditLow && (
+          <Notice tone="info">
+            지금은 본인의 마인드로직 API 키를 입력해야 AI 피드백을 받을 수 있습니다. (이 사이트의 공용 이용 한도가 일시적으로 소진되었습니다.)
+          </Notice>
+        )}
 
         {canUseOwnKey && (
           <Field

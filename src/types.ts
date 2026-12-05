@@ -71,6 +71,8 @@ export interface Settings {
   storeMode: StoreMode;
   temperature: number | null;
   maxTokens: number;
+  /** 교수자 키의 남은 크레딧이 이 값 이하이면 학생 본인 키를 요구 (0 = 사용 안 함) */
+  creditFloor: number;
 }
 
 export interface SecretsInfo {
@@ -81,6 +83,8 @@ export interface SecretsInfo {
 
 export interface LoginData {
   keyMode: KeyMode;
+  /** 교수자 크레딧이 기준 이하라서 학생 본인 키를 요구 중인지 */
+  creditLow?: boolean;
   siteTitle: string;
   maxAttempts: number;
   storeMode: StoreMode;
