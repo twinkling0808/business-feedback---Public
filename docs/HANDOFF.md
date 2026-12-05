@@ -27,7 +27,7 @@
 | `gas/fakeServices.ts`, `gas/fakeEnv.ts`, `gas/code.test.ts` | 구글 서비스를 흉내 내어 `Code.gs` 를 그대로 실행하는 테스트 |
 | `src/components/` | 학생 화면(`StudentEntry`, `FeedbackBoard`, `ResultCard`), 접속 환경 안내(`BrowserNotice`) |
 | `src/components/admin/` | 교수자 화면: 과제·루브릭, 일괄 채점, 피드백 기록, 페르소나·AI 설정, 키·접속 설정 |
-| `src/lib/` | 서버 호출·재시도(`api`, `recover`), 파일 처리(`files`, `zip`), 일괄 채점 규칙(`batch`), 엑셀·CSV, 환경 판별(`env`) |
+| `src/lib/` | 서버 호출·재시도(`api`, `recover`), 파일 처리(`files`, `zip`), 일괄 채점 규칙(`batch`), 엑셀·CSV·루브릭 일괄 가져오기(`rubricExcel`, `rubricBulk`), 환경 판별(`env`) |
 | `src/demo/` | 체험판: 실제 `Code.gs` 를 브라우저 안에서 가짜 구글 위에 실행하고 AI 응답만 샘플로 대신함 |
 | `.github/workflows/deploy.yml` | `main` 에 올라가면 GitHub Pages 로 자동 배포 |
 | `README.md` | 기능 목록과 개발 방법 |
@@ -82,6 +82,7 @@
 **최종 갱신: 2026-12-05**
 
 - **과제별 학생용 안내 + 여러 파일 첨부**를 추가했습니다(`gas/` 변경). 병합 후 Apps Script 교체·새 버전 배포가 필요합니다. 교체 여부는 편집기에서 `studentNotice` 를 검색해 확인합니다. 교체 전에는 안내가 저장되지 않아 학생 화면에 나타나지 않습니다(여러 파일 첨부는 화면만 바뀌어 교체 없이도 동작).
+- **루브릭 엑셀·ZIP 일괄 가져오기**를 추가했습니다(화면만 변경, `gas/` 는 그대로라 Apps Script 교체 불필요). 서버에는 새 요청 종류가 없고, 화면이 엑셀을 읽어 기존 `adminSaveAssignment` 를 과제마다 한 번씩 호출합니다(새 과제만 생성, 기본 비공개).
 - **크레딧 부족 시 학생 키 전환**을 추가했습니다(`gas/` 변경). 병합 후 Apps Script 교체·새 버전 배포가 필요하며, 교체 전에는 이 기능이 동작하지 않습니다. 교체 여부는 편집기에서 `creditLow_` 를 검색해 확인합니다. 키·접속 설정의 크레딧 조회 결과는 읽기 쉽게 정리해 보여 줍니다.
 - 열린 PR 이 있는지는 GitHub 의 PR 목록을 확인하세요. 마지막으로 정리한 시점에는 열린 PR 이 없었습니다.
 - **Apps Script 교체 완료** (2026-12-05, 교수자가 알려 옴): 일괄 채점·통신 끊김 복구·회차 칸 표기를 포함한 서버 코드가 반영되었습니다. 이후 `gas/` 가 다시 바뀌면 그때마다 교수자가 Apps Script 에 직접 교체하고 새 버전으로 배포해야 합니다. 교체 여부는 편집기에서 `batchLabel_` 을 검색해 확인합니다.

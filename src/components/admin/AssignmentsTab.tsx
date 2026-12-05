@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Archive, CheckCircle, Edit2, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Archive, CheckCircle, Edit2, FolderUp, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { Assignment } from '../../types';
 import { errorMessage } from '../../lib/api';
 import { newAssignment, totalScore } from '../../lib/rubric';
 import { Notice, btnDangerSolid, btnGhost, btnIcon, btnIconDanger, btnPrimary } from '../ui';
 import type { AdminCall } from './AdminView';
 import AssignmentEditor from './AssignmentEditor';
+import BulkRubricImport from './BulkRubricImport';
 
 interface Props {
   call: AdminCall;
@@ -63,6 +64,7 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [done, setDone] = useState('');
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   const remove = async (withSheets: boolean) => {
     if (!deleting) return;
@@ -115,7 +117,10 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
           <h2 className="font-bold text-lg text-[#1a3a6b]">과제와 루브릭</h2>
           <p className="text-xs text-gray-400 mt-0.5">과제를 만들면 구글 시트에 그 과제 전용 탭이 자동으로 생깁니다. 비활성 과제는 학생 화면에서 숨겨집니다.</p>
         </div>
-        <button onClick={() => setEditing(newAssignment())} className={btnPrimary}><Plus className="w-4 h-4" /> 새 과제</button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => { setDone(''); setBulkOpen(true); }} className={btnGhost}><FolderUp className="w-4 h-4" /> 엑셀·ZIP 한꺼번에 가져오기</button>
+          <button onClick={() => setEditing(newAssignment())} className={btnPrimary}><Plus className="w-4 h-4" /> 새 과제</button>
+        </div>
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}
@@ -124,7 +129,7 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
       {assignments.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-gray-300 py-16 px-6 text-center text-gray-400">
           <p className="font-medium text-gray-500">등록된 과제가 없습니다.</p>
-          <p className="text-sm mt-1">[새 과제]를 눌러 직접 입력하거나, 루브릭 엑셀 양식을 내려받아 작성한 뒤 가져오세요.</p>
+          <p className="text-sm mt-1">[새 과제]를 눌러 직접 입력하거나, 루브릭 엑셀 양식을 내려받아 작성한 뒤 가져오세요. 엑셀이 여러 개면 [엑셀·ZIP 한꺼번에 가져오기]로 한 번에 올릴 수 있습니다.</p>
         </div>
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-2 gap-4">
@@ -155,6 +160,15 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
             </div>
           ))}
         </div>
+      )}
+
+      {bulkOpen && (
+        <BulkRubricImport
+          call={call}
+          existingNames={assignments.map((a) => a.name)}
+          onClose={() => setBulkOpen(false)}
+          onApply={(list, message) => { onChange(list); setDone(message); }}
+        />
       )}
 
       {deleting && (
