@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Loader2, Save, SearchCheck } from 'lucide-react';
 import type { KeyMode, SecretsInfo, Settings } from '../../types';
 import { errorMessage } from '../../lib/api';
+import { formatCredit, formatRenewal, parseCredits } from '../../lib/credits';
 import { Field, Notice, btnDanger, btnGhost, btnPrimary, inputCls } from '../ui';
 import type { AdminCall } from './AdminView';
 
@@ -23,6 +24,7 @@ const KEY_MODES: { id: KeyMode; label: string; desc: string }[] = [
 export default function AccessTab({ call, settings, secrets, onSettingsSaved, onSecretsChanged, onPasswordChanged }: Props) {
   const [keyMode, setKeyMode] = useState<KeyMode>(settings.keyMode);
   const [apiKey, setApiKey] = useState('');
+  const [creditFloor, setCreditFloor] = useState(String(settings.creditFloor));
   const [accessCode, setAccessCode] = useState(secrets.accessCode);
   const [newPw, setNewPw] = useState('');
   const [busy, setBusy] = useState('');
@@ -46,6 +48,15 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
       const res = await call<{ settings: Settings }>({ action: 'adminSaveSettings', settings: { ...settings, keyMode } });
       onSettingsSaved(res.settings);
       return '키 사용 방식을 저장했습니다.';
+    });
+
+  const floorNum = Number(creditFloor);
+  const floorValid = creditFloor.trim() !== '' && Number.isInteger(floorNum) && floorNum >= 0 && floorNum <= 1_000_000;
+  const saveFloor = () =>
+    run('floor', async () => {
+      const res = await call<{ settings: Settings }>({ action: 'adminSaveSettings', settings: { ...settings, creditFloor: floorNum } });
+      onSettingsSaved(res.settings);
+      return floorNum > 0 ? `교수자 크레딧이 ${formatCredit(floorNum)} 이하이면 학생 본인 키를 요구하도록 저장했습니다.` : '크레딧 기준 전환을 껐습니다.';
     });
 
   const saveSecrets = (payload: Record<string, unknown>, done: string, name: string) =>
@@ -122,14 +133,24 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
           <div className="rounded-xl bg-gray-50 border border-slate-200 p-3 text-xs text-gray-600 space-y-2">
             <p className="font-bold text-gray-700">사용 가능한 모델</p>
             <p className="leading-relaxed break-words">{check.models.join(', ') || '(없음)'}</p>
-            {check.credits !== null && (
-              <>
-                <p className="font-bold text-gray-700">크레딧 조회 결과</p>
-                <pre className="whitespace-pre-wrap break-all">{JSON.stringify(check.credits, null, 2)}</pre>
-              </>
-            )}
+            {check.credits !== null && <CreditView credits={check.credits} />}
           </div>
         )}
+      </section>
+
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h3 className="font-bold text-[#1a3a6b]">크레딧이 부족하면 학생 본인 키로 전환</h3>
+        <p className="text-sm text-gray-600 leading-relaxed">
+          교수자 키의 남은 크레딧이 기준 이하이면, 학생이 입장할 때 본인의 API 키를 입력해야 하도록 자동으로 바뀝니다.
+          크레딧이 다시 기준보다 많아지면(충전·월 갱신) 원래 방식으로 돌아갑니다. 남은 양은 5분마다 확인합니다.
+          일괄 채점은 기준과 상관없이 교수자 키를 씁니다.
+        </p>
+        <Field label="기준 크레딧 (이 값 이하이면 전환, 0이면 사용 안 함)" hint="채점 1건에 보통 1~3크레딧이 듭니다. 여러 건을 한꺼번에 채점해도 기준 아래로 넘어가지 않을 만큼 여유를 두세요. 학생 키 방식(‘학생 본인 키만 사용’)일 때는 적용되지 않습니다.">
+          <input className={inputCls} type="number" min={0} max={1000000} step={100} value={creditFloor} onChange={(e) => setCreditFloor(e.target.value)} />
+        </Field>
+        <button onClick={saveFloor} disabled={!floorValid || floorNum === settings.creditFloor || busy === 'floor'} className={btnPrimary}>
+          {busy === 'floor' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} 기준 저장
+        </button>
       </section>
 
       <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
@@ -151,6 +172,32 @@ export default function AccessTab({ call, settings, secrets, onSettingsSaved, on
           {busy === 'pw' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} 비밀번호 변경
         </button>
       </section>
+    </div>
+  );
+}
+
+function CreditView({ credits }: { credits: unknown }) {
+  const sum = parseCredits(credits);
+  if (!sum) {
+    // 알 수 없는 형태: 원문 그대로
+    return (
+      <>
+        <p className="font-bold text-gray-700">크레딧 조회 결과</p>
+        <pre className="whitespace-pre-wrap break-all">{JSON.stringify(credits, null, 2)}</pre>
+      </>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <p className="font-bold text-gray-700">크레딧</p>
+      <p className="text-sm text-gray-700">
+        남은 크레딧 <b className="text-xl text-[#1a3a6b] align-middle">{formatCredit(sum.total.remaining)}</b>
+        <span className="text-gray-500"> / 총 {formatCredit(sum.total.quota)}</span>
+      </p>
+      <p>사용 {formatCredit(sum.total.used)}{sum.renewalDate ? ` · 월 배정 갱신일 ${formatRenewal(sum.renewalDate)}` : ''}</p>
+      {sum.extras.map((e) => (
+        <p key={e.label}>{e.label}: 남은 {formatCredit(e.part.remaining)} / 총 {formatCredit(e.part.quota)}</p>
+      ))}
     </div>
   );
 }

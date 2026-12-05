@@ -23,6 +23,8 @@ export function createEnv() {
       return { getResponseCode: () => r.code, getContentText: () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body)) };
     },
   );
+  // 크레딧 잔여량 조회를 기본으로 건너뜁니다(기억된 값 'x' = 읽을 수 없음). 잔여량 기능을 시험하는 테스트만 이 값을 지우거나 바꿉니다.
+  cache.credit_remaining = 'x';
   // 테스트에서는 시각이 고정되어야 비교하기 쉽습니다.
   (services.Utilities as Record<string, unknown>).formatDate = () => '2026-03-02 10:00:00';
 

@@ -435,6 +435,92 @@ describe('GAS 백엔드', () => {
       expect(env.calls[1].url).toBe('https://factchat-cloud.mindlogic.ai/v1/gateway/models/');
     });
 
+    describe('교수자 크레딧이 기준 이하이면 학생 본인 키를 요구한다', () => {
+      const credits = (remaining: number) => ({ object: 'credit_balance', total: { quota: 14000, used: 14000 - remaining, remaining } });
+      beforeEach(() => { delete env.cache.credit_remaining; }); // 실제 조회가 일어나게 합니다
+
+      it('기준(기본 3000) 이하이면 publicInfo·login이 학생 키 방식으로 바뀐다', () => {
+        env.reply(200, credits(2500));
+        expect(env.post({ action: 'publicInfo' })).toMatchObject({ ok: true, keyMode: 'student', creditLow: true });
+        expect(env.calls[0].url).toBe('https://factchat-cloud.mindlogic.ai/v1/gateway/credits/');
+        expect(env.calls[0].auth).toBe('Bearer prof-key-1234567890');
+        // 5분 동안은 기억한 값을 쓰므로 다시 조회하지 않는다
+        expect(env.post({ action: 'login', ...student })).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+        expect(env.calls).toHaveLength(1);
+        env.reply(200, { data: [] });
+        expect(env.post({ action: 'login', ...student, apiKey: 'student-key-abcdef' })).toMatchObject({ ok: true, keyMode: 'student', creditLow: true });
+      });
+
+      it('기준보다 많으면 그대로 교수자 키 방식이다 (기준과 같으면 부족으로 본다)', () => {
+        env.reply(200, credits(13801.24));
+        expect(env.post({ action: 'publicInfo' })).toMatchObject({ keyMode: 'professor', creditLow: false });
+        delete env.cache.credit_remaining;
+        env.reply(200, credits(3000));
+        expect(env.post({ action: 'publicInfo' })).toMatchObject({ keyMode: 'student', creditLow: true });
+      });
+
+      it('기준값을 0으로 하면 기능이 꺼져 크레딧을 조회하지 않는다', () => {
+        env.post({ action: 'adminSaveSettings', ...admin, settings: { creditFloor: 0 } });
+        expect(env.post({ action: 'publicInfo' })).toMatchObject({ keyMode: 'professor', creditLow: false });
+        expect(env.calls).toHaveLength(0);
+      });
+
+      it('조회가 실패하거나 값을 읽을 수 없으면 교수자 키를 계속 쓴다', () => {
+        env.reply(500, 'oops');
+        expect(env.post({ action: 'publicInfo' })).toMatchObject({ keyMode: 'professor', creditLow: false });
+        delete env.cache.credit_remaining;
+        env.reply(200, { balance: 'unknown-shape' });
+        expect(env.post({ action: 'publicInfo' })).toMatchObject({ keyMode: 'professor', creditLow: false });
+      });
+
+      it('선택 방식에서도 부족하면 키 없이 입장할 수 없다', () => {
+        env.post({ action: 'adminSaveSettings', ...admin, settings: { keyMode: 'either' } });
+        env.reply(200, credits(100));
+        expect(env.post({ action: 'login', ...student })).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+      });
+
+      it('이미 입장한 학생이 키 없이 채점하면 안내하고, 학생 키가 있으면 그 키로 채점한다', async () => {
+        const a = await saveRubric();
+        env.cache.credit_remaining = '120';
+        const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+        expect(res).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+        expect(res.message).toContain('공용 이용 한도');
+        expect(env.calls).toHaveLength(0); // 채점 요청마다 크레딧을 조회하지 않는다
+        env.reply(200, validReply());
+        expect(env.post({ action: 'feedback', ...student, apiKey: 'student-key-abcdef', assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' }).ok).toBe(true);
+        expect(env.calls[0].auth).toBe('Bearer student-key-abcdef');
+      });
+
+      it('채점 중 402가 나오면 이후 요청은 학생 키를 요구한다', async () => {
+        const a = await saveRubric();
+        env.cache.credit_remaining = '5000';
+        env.reply(402, 'x');
+        const res = env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' });
+        expect(res).toMatchObject({ ok: false, code: 'NO_CREDIT' });
+        expect(res.message).toContain('공용 이용 한도');
+        expect(env.post({ action: 'feedback', ...student, assignmentId: a.id, text: '충분히 긴 제출 문서입니다.' })).toMatchObject({ ok: false, code: 'KEY_REQUIRED' });
+      });
+
+      it('교수자 일괄 채점은 기준과 상관없이 교수자 키를 쓴다', async () => {
+        const a = await saveRubric();
+        env.cache.credit_remaining = '10';
+        env.reply(200, validReply());
+        const res = env.post({ action: 'adminGrade', ...admin, assignmentId: a.id, studentId: '20240001', studentName: '김가나', text: '충분히 긴 제출 문서입니다.', label: 'a.txt' });
+        expect(res.ok).toBe(true);
+        expect(env.calls[0].auth).toBe('Bearer prof-key-1234567890');
+      });
+
+      it('저장된 키를 확인하면 잔여량 기억이 새로 고쳐지고, 키를 바꾸면 지워진다', () => {
+        env.cache.credit_remaining = '10';
+        env.reply(200, { data: [] });
+        env.reply(200, credits(9000));
+        env.post({ action: 'adminCheckKey', ...admin });
+        expect(env.cache.credit_remaining).toBe('9000');
+        env.post({ action: 'adminSaveSecrets', ...admin, apiKey: 'new-professor-key-9999' });
+        expect(env.cache.credit_remaining).toBeUndefined();
+      });
+    });
+
     it('교수자 키가 없으면 안내 오류를 낸다', async () => {
       const a = await saveRubric();
       delete env.props.MINDLOGIC_API_KEY;

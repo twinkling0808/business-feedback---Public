@@ -57,7 +57,13 @@ function sampleFeedback(payload: Json): Json {
 function fakeGateway(url: string, opts: FetchOptions) {
   const ok = (body: unknown) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(body) });
   if (url.endsWith('/models/')) return ok({ data: [{ id: 'demo-model-fast', type: 'llm' }, { id: 'demo-model-pro', type: 'llm' }] });
-  if (url.endsWith('/credits/')) return ok({ balance: '체험판 (실제 크레딧 없음)' });
+  if (url.endsWith('/credits/')) return ok({
+    object: 'credit_balance',
+    monthly_allocated: { quota: 14000, used: 198.76, remaining: 13801.24, renewal_date: '2027-01-01T00:00:00+09:00' },
+    purchased: { quota: 0, used: 0, remaining: 0 },
+    org_granted: { quota: 0, used: 0, remaining: 0 },
+    total: { quota: 14000, used: 198.76, remaining: 13801.24 }, // 체험판 예시 값 (실제 크레딧 아님)
+  });
   const payload = JSON.parse(opts.payload ?? '{}');
   return ok({ choices: [{ message: { content: JSON.stringify(sampleFeedback(payload)) } }] });
 }
