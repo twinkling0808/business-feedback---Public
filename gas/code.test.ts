@@ -198,6 +198,74 @@ describe('GAS 백엔드', () => {
     });
   });
 
+  describe('과제 순서 바꾸기 (adminMoveAssignment)', () => {
+    async function three() {
+      const a = await saveRubric({ name: '가 과제' });
+      const b = await saveRubric({ name: '나 과제' });
+      const c = await saveRubric({ name: '다 과제' });
+      return [a.id, b.id, c.id] as string[];
+    }
+    const order = () => (env.post({ action: 'adminLogin', ...admin }).assignments as Record<string, any>[]).map((a) => a.name);
+    const studentOrder = () => (env.post({ action: 'login', ...student }).assignments as Record<string, any>[]).map((a) => a.name);
+    const move = (assignmentId: string, direction: string) => env.post({ action: 'adminMoveAssignment', ...admin, assignmentId, direction });
+
+    it('위·아래로 한 칸씩, 맨 위·맨 아래로 옮기고, 학생 화면 순서도 따라 바뀐다', async () => {
+      const [a, b, c] = await three();
+      expect(order()).toEqual(['가 과제', '나 과제', '다 과제']);
+      expect(move(c, 'up').assignments.map((x: any) => x.name)).toEqual(['가 과제', '다 과제', '나 과제']);
+      expect(studentOrder()).toEqual(['가 과제', '다 과제', '나 과제']);
+      move(a, 'down');
+      expect(order()).toEqual(['다 과제', '가 과제', '나 과제']);
+      move(b, 'top');
+      expect(order()).toEqual(['나 과제', '다 과제', '가 과제']);
+      move(b, 'bottom');
+      expect(order()).toEqual(['다 과제', '가 과제', '나 과제']);
+      expect(studentOrder()).toEqual(['다 과제', '가 과제', '나 과제']);
+    });
+
+    it('이미 끝에 있으면 그대로 두고, 순서를 바꿔도 내용·시트 탭은 그대로다', async () => {
+      const [a, , c] = await three();
+      const before = JSON.stringify(env.post({ action: 'adminLogin', ...admin }).assignments);
+      expect(move(a, 'up').ok).toBe(true);
+      expect(move(a, 'top').ok).toBe(true);
+      expect(move(c, 'down').ok).toBe(true);
+      expect(move(c, 'bottom').ok).toBe(true);
+      expect(JSON.stringify(env.post({ action: 'adminLogin', ...admin }).assignments)).toBe(before);
+      move(c, 'top');
+      const moved = env.post({ action: 'adminLogin', ...admin }).assignments as Record<string, any>[];
+      expect(moved[0]).toMatchObject({ id: c, name: '다 과제', sheetName: '다 과제', rubricVersion: 1 });
+      expect(moved[0].criteria).toHaveLength(2);
+    });
+
+    it('비공개 과제가 끼어 있어도 전체 순서에서 한 칸씩 움직이고, 학생에게는 공개 과제만 그 순서로 보인다', async () => {
+      await saveRubric({ name: '가 과제' });
+      await saveRubric({ name: '숨김', active: false });
+      const c = (await saveRubric({ name: '다 과제' })).id as string;
+      expect(studentOrder()).toEqual(['가 과제', '다 과제']);
+      move(c, 'up');
+      expect(order()).toEqual(['가 과제', '다 과제', '숨김']);
+      move(c, 'top');
+      expect(studentOrder()).toEqual(['다 과제', '가 과제']);
+    });
+
+    it('순서를 바꾼 뒤에도 새 과제는 맨 뒤에 붙고, 저장·수정해도 순서가 유지된다', async () => {
+      const [a, , c] = await three();
+      move(c, 'top');
+      await saveRubric({ name: '라 과제' });
+      expect(order()).toEqual(['다 과제', '가 과제', '나 과제', '라 과제']);
+      env.post({ action: 'adminSaveAssignment', ...admin, assignment: { ...rubric(), id: a, name: '가 과제(수정)' } });
+      expect(order()).toEqual(['다 과제', '가 과제(수정)', '나 과제', '라 과제']);
+    });
+
+    it('관리자 비밀번호가 없거나 잘못된 요청은 거부한다', async () => {
+      const [a] = await three();
+      expect(env.post({ action: 'adminMoveAssignment', password: 'x', assignmentId: a, direction: 'down' })).toMatchObject({ ok: false, code: 'BAD_PASSWORD' });
+      expect(move(a, 'sideways')).toMatchObject({ ok: false, code: 'BAD_INPUT' });
+      expect(move('nope', 'up')).toMatchObject({ ok: false, code: 'NO_ASSIGNMENT' });
+      expect(order()).toEqual(['가 과제', '나 과제', '다 과제']);
+    });
+  });
+
   describe('피드백 요청', () => {
     const goodReply = () => llm({
       unreadable: false,

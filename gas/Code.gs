@@ -138,6 +138,7 @@ var HANDLERS = {
   adminSaveSettings: handleAdminSaveSettings_,
   adminSaveAssignment: handleAdminSaveAssignment_,
   adminDeleteAssignment: handleAdminDeleteAssignment_,
+  adminMoveAssignment: handleAdminMoveAssignment_,
   adminGrade: handleAdminGrade_,
   adminSaveSecrets: handleAdminSaveSecrets_,
   adminCheckKey: handleAdminCheckKey_
@@ -369,6 +370,42 @@ function handleAdminSaveAssignment_(req) {
     if (!prev) input.id = input.id || Utilities.getUuid().slice(0, 8);
     var rec = saveAssignmentRecord_(input, prev);
     return { ok: true, assignment: rec, assignments: withRecordCounts_(readAssignments_()) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 과제의 순서를 바꿉니다. 순서는 `_과제` 시트의 행 순서이며, 학생 화면과 관리자 화면에 그대로 쓰입니다.
+ * direction: up(한 칸 앞으로) | down(한 칸 뒤로) | top(맨 앞) | bottom(맨 뒤). 이미 끝이면 그대로 둡니다.
+ */
+function handleAdminMoveAssignment_(req) {
+  requireAdmin_(req);
+  var direction = String(req.direction || '');
+  if (['up', 'down', 'top', 'bottom'].indexOf(direction) < 0) fail_('BAD_INPUT', '알 수 없는 이동 방향입니다.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var id = String(req.assignmentId || '');
+    var sh = getSheet_(APP.SHEET_ASSIGNMENTS, ASSIGNMENT_HEADERS);
+    var last = sh.getLastRow();
+    if (last < 2) fail_('NO_ASSIGNMENT', '순서를 바꿀 과제를 찾을 수 없습니다.');
+    var cols = Math.max(sh.getLastColumn(), ASSIGNMENT_HEADERS.length);
+    var rows = sh.getRange(2, 1, last - 1, cols).getValues();
+    var from = -1;
+    for (var i = 0; i < rows.length; i++) if (String(rows[i][0]) === id) { from = i; break; }
+    if (from < 0) fail_('NO_ASSIGNMENT', '순서를 바꿀 과제를 찾을 수 없습니다. 삭제되었을 수 있습니다.');
+    var to = from;
+    if (direction === 'up') to = Math.max(0, from - 1);
+    else if (direction === 'down') to = Math.min(rows.length - 1, from + 1);
+    else if (direction === 'top') to = 0;
+    else to = rows.length - 1;
+    if (to !== from) {
+      var moved = rows.splice(from, 1)[0];
+      rows.splice(to, 0, moved);
+      sh.getRange(2, 1, rows.length, cols).setValues(rows);
+    }
+    return { ok: true, assignments: withRecordCounts_(readAssignments_()) };
   } finally {
     lock.releaseLock();
   }

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Archive, CheckCircle, Edit2, FolderUp, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Archive, CheckCircle, ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Edit2, FolderUp, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { Assignment } from '../../types';
 import { errorMessage } from '../../lib/api';
 import { newAssignment, totalScore } from '../../lib/rubric';
-import { Notice, btnDangerSolid, btnGhost, btnIcon, btnIconDanger, btnPrimary } from '../ui';
+import { Notice, btnDangerSolid, btnGhost, btnIcon, btnIconDanger, btnIconSm, btnPrimary } from '../ui';
 import type { AdminCall } from './AdminView';
 import AssignmentEditor from './AssignmentEditor';
 import BulkRubricImport from './BulkRubricImport';
@@ -65,6 +65,7 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
   const [deleteError, setDeleteError] = useState('');
   const [done, setDone] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
 
   const remove = async (withSheets: boolean) => {
     if (!deleting) return;
@@ -83,6 +84,22 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
       setDeleteError(errorMessage(e));
     } finally {
       setDeleteBusy(false);
+    }
+  };
+
+  /** 순서 바꾸기: 시트의 행 순서가 바뀌고, 학생 화면에도 같은 순서로 나옵니다. (연달아 눌러 두 번 움직이지 않게 요청 중에는 막음) */
+  const move = async (a: Assignment, direction: 'up' | 'down' | 'top' | 'bottom') => {
+    if (moving) return;
+    setMoving(true);
+    setError('');
+    setDone('');
+    try {
+      const res = await call<{ assignments: Assignment[] }>({ action: 'adminMoveAssignment', assignmentId: a.id, direction });
+      onChange(res.assignments);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -132,8 +149,8 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
           <p className="text-sm mt-1">[새 과제]를 눌러 직접 입력하거나, 루브릭 엑셀 양식을 내려받아 작성한 뒤 가져오세요. 엑셀이 여러 개면 [엑셀·ZIP 한꺼번에 가져오기]로 한 번에 올릴 수 있습니다.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-2 gap-4">
-          {assignments.map((a) => (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 max-w-3xl">
+          {assignments.map((a, idx) => (
             <div key={a.id} className={`bg-white p-5 rounded-2xl border shadow-sm ${a.active ? 'border-slate-200' : 'border-dashed border-gray-300 opacity-70'}`}>
               <div className="flex items-start justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2 min-w-0">
@@ -157,6 +174,17 @@ export default function AssignmentsTab({ call, assignments, onChange }: Props) {
                 <span>시트 탭: {a.sheetName || '-'}{a.rubricVersion > 1 ? ` (루브릭 v${a.rubricVersion})` : ''} · 기록 {a.recordCount ?? 0}건</span>
                 <span className="font-bold text-[#1a3a6b]">만점 {totalScore(a.criteria)}점</span>
               </div>
+              {assignments.length > 1 && (
+                <div className="flex items-center justify-between gap-2 border-t border-gray-50 mt-2 pt-2">
+                  <span className="text-xs text-gray-500">학생 화면 순서 <b className="text-gray-700">{idx + 1}</b> / {assignments.length}</span>
+                  <div className="flex gap-1.5">
+                    <button onClick={() => move(a, 'top')} disabled={moving || idx === 0} className={btnIconSm} title="맨 위로" aria-label={`${a.name} 맨 위로`}><ChevronsUp className="w-4 h-4" /></button>
+                    <button onClick={() => move(a, 'up')} disabled={moving || idx === 0} className={btnIconSm} title="한 칸 위로" aria-label={`${a.name} 한 칸 위로`}><ChevronUp className="w-4 h-4" /></button>
+                    <button onClick={() => move(a, 'down')} disabled={moving || idx === assignments.length - 1} className={btnIconSm} title="한 칸 아래로" aria-label={`${a.name} 한 칸 아래로`}><ChevronDown className="w-4 h-4" /></button>
+                    <button onClick={() => move(a, 'bottom')} disabled={moving || idx === assignments.length - 1} className={btnIconSm} title="맨 아래로" aria-label={`${a.name} 맨 아래로`}><ChevronsDown className="w-4 h-4" /></button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
